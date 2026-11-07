@@ -1052,8 +1052,8 @@ window.parseAndImportQuestions = async function() {
             let skipReason = '';
             if (!questionText) {
                 skipReason = 'пустой текст вопроса';
-            } else if (options.length < 2) {
-                skipReason = 'меньше двух непустых вариантов ответа';
+            } else if (options.length < 1) {
+                skipReason = 'не найден ни один непустой вариант ответа';
             } else if (correctIndexes.length !== 1) {
                 skipReason = 'должен быть ровно один правильный вариант с # в начале';
             }
@@ -1245,7 +1245,7 @@ function renderSubjectQuestionsList() {
             <h3 style="margin-top:0;">⚡ Быстрый импорт вопросов</h3>
             <input id="import-part-name" type="text" placeholder="Название части" value="Основная часть" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc; margin-bottom:10px;">
             <textarea id="import-text" style="width:100%; height:100px; padding:10px; border-radius:8px; border:1px solid #ccc; font-family:monospace;" placeholder="+++++\\nТекст вопроса\\n=====\\nНеверный вариант\\n=====\\n#Правильный вариант\\n+++++..."></textarea>
-            <div class="muted" style="margin:6px 0 10px; font-size:13px; text-align:left;">Каждый вопрос начинается отдельной строкой +++++; варианты отделяются отдельной строкой =====. Верный вариант помечается # в начале. Импортируются только вопросы с минимум двумя вариантами и ровно одной меткой #.</div>
+            <div class="muted" style="margin:6px 0 10px; font-size:13px; text-align:left;">Каждый вопрос начинается отдельной строкой +++++; варианты отделяются отдельной строкой =====. Верный вариант помечается # в начале. Импортируются вопросы хотя бы с одним вариантом и ровно одной меткой #.</div>
             <button id="import-btn" class="btn-ok" style="margin-top:10px; width:auto; padding:8px 20px;" onclick="window.parseAndImportQuestions()">Импортировать вопросы</button>
         </div>
         <div class="card" style="box-shadow:none; border:2px dashed #8b5cf6; margin-bottom:20px; background:#faf5ff;">
