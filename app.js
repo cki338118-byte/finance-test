@@ -1001,52 +1001,118 @@ window.closeSubjectManager = function() {
 };
 
 window.parseAndImportQuestions = async function() {
-    const text = document.getElementById('import-text').value;
+    const text = document.getElementById('import-text').value || '';
     const partName = document.getElementById('import-part-name').value.trim() || 'Основная часть';
-    
-    if (!text) return alert('Вставьте текст с вопросами!');
-    document.getElementById('import-btn').innerText = 'Импорт...';
-    document.getElementById('import-btn').disabled = true;
+    const importButton = document.getElementById('import-btn');
 
-    const blocks = text.split('+++++').filter(b => b.trim());
-    const questionsToInsert = [];
-    
-    for (let block of blocks) {
-        const firstSeparatorIdx = block.search(/====/);
-        if (firstSeparatorIdx === -1) continue;
-        const qText = block.substring(0, firstSeparatorIdx).trim();
-        const optionsString = block.substring(firstSeparatorIdx);
-        const optionParts = optionsString.split('====').filter(o => o.trim());
-        const options = [];
-        let correctIdx = 0;
-        
-        for (let i = 0; i < optionParts.length; i++) {
-            let part = optionParts[i].trim();
-            if (part.startsWith('#')) { correctIdx = i; options.push(part.substring(1).trim()); } 
-            else { options.push(part); }
-        }
-        if (options.length > 0) { 
-            questionsToInsert.push({ test_key: state.activeSubjectKey, part_name: partName, q: qText, a: options, c: correctIdx }); 
-        }
-    }
-    
-    if (!questionsToInsert.length) {
-        alert('Вопросы не распознаны.');
-        document.getElementById('import-btn').innerText = 'Импортировать вопросы';
-        document.getElementById('import-btn').disabled = false;
-        return;
-    }
+    if (!text.trim()) return alert('Вставьте текст с вопросами!');
+    if (!state.activeSubjectKey) return alert('Сначала выберите предмет.');
 
-    const { error } = await supabaseClient.from('questions').insert(questionsToInsert);
-    if (error) {
-        alert('Ошибка при импорте');
-    } else {
-        alert(`Успешно импортировано ${questionsToInsert.length} вопросов в раздел "${partName}"!`);
+    importButton.innerText = 'Импорт...';
+    importButton.disabled = true;
+
+    try {
+        const normalizedText = text.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
+        const blocks = normalizedText
+            .split(/^\s*\+{5}\s*$/m)
+            .map(block => block.trim())
+            .filter(Boolean);
+
+        const questionsToInsert = [];
+        const skippedBlocks = [];
+
+        for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+            const lines = blocks[blockIndex].split('\n');
+            const firstSeparatorIndex = lines.findIndex(line => line.trim() === '=====');
+
+            if (firstSeparatorIndex === -1) {
+                skippedBlocks.push({ number: blockIndex + 1, reason: 'нет разделителя вариантов', question: lines[0] || '' });
+                continue;
+            }
+
+            const questionText = lines.slice(0, firstSeparatorIndex).join('\n').trim();
+            const optionsText = lines.slice(firstSeparatorIndex + 1).join('\n');
+            const optionParts = optionsText
+                .split(/^\s*={5}\s*$/m)
+                .map(option => option.trim())
+                .filter(Boolean);
+
+            const options = [];
+            const correctIndexes = [];
+
+            for (const optionPart of optionParts) {
+                const isCorrect = optionPart.startsWith('#');
+                const optionText = (isCorrect ? optionPart.slice(1) : optionPart).trim();
+
+                if (!optionText) continue;
+                if (isCorrect) correctIndexes.push(options.length);
+                options.push(optionText);
+            }
+
+            let skipReason = '';
+            if (!questionText) {
+                skipReason = 'пустой текст вопроса';
+            } else if (options.length < 2) {
+                skipReason = 'меньше двух непустых вариантов ответа';
+            } else if (correctIndexes.length !== 1) {
+                skipReason = 'должен быть ровно один правильный вариант с # в начале';
+            }
+
+            if (skipReason) {
+                skippedBlocks.push({ number: blockIndex + 1, reason: skipReason, question: questionText });
+                continue;
+            }
+
+            questionsToInsert.push({
+                test_key: state.activeSubjectKey,
+                part_name: partName,
+                q: questionText,
+                a: options,
+                c: correctIndexes[0]
+            });
+        }
+
+        if (!questionsToInsert.length) {
+            const sample = skippedBlocks.slice(0, 5)
+                .map(item => 'Блок ' + item.number + ': ' + item.reason + (item.question ? ' — ' + item.question.slice(0, 70) : ''))
+                .join('\n');
+            alert(
+                'Не найдено вопросов, подходящих для импорта.\n' +
+                'Нужны: текст вопроса, минимум 2 варианта и ровно один вариант с # в начале.\n' +
+                'Пропущено блоков: ' + skippedBlocks.length + '.' +
+                (sample ? '\n\nПримеры пропусков:\n' + sample : '')
+            );
+            return;
+        }
+
+        const { error } = await supabaseClient.from('questions').insert(questionsToInsert);
+        if (error) throw error;
+
+        let message = 'Успешно импортировано ' + questionsToInsert.length +
+            ' вопросов в раздел "' + partName + '".';
+        if (skippedBlocks.length) {
+            message += '\nПропущено блоков: ' + skippedBlocks.length +
+                ' (нет вариантов, нет единственной метки # или нарушена структура).';
+            const sample = skippedBlocks.slice(0, 5)
+                .map(item => 'Блок ' + item.number + ': ' + item.reason + (item.question ? ' — ' + item.question.slice(0, 70) : ''))
+                .join('\n');
+            if (sample) message += '\n\nПримеры пропусков:\n' + sample;
+        }
+
+        alert(message);
         document.getElementById('import-text').value = '';
-        window.openSubjectManager(state.activeSubjectKey);
+        await window.openSubjectManager(state.activeSubjectKey);
+    } catch (error) {
+        console.error('Ошибка импорта вопросов:', error);
+        alert('Ошибка при импорте: ' + (error && error.message ? error.message : 'не удалось сохранить вопросы.'));
+    } finally {
+        const button = document.getElementById('import-btn');
+        if (button) {
+            button.innerText = 'Импортировать вопросы';
+            button.disabled = false;
+        }
     }
 };
-
 window.toggleAllCheckboxes = function(checkbox, className) {
     document.querySelectorAll('.' + className).forEach(cb => cb.checked = checkbox.checked);
 };
@@ -1178,7 +1244,8 @@ function renderSubjectQuestionsList() {
         <div class="card" style="box-shadow:none; border:2px dashed #d7dce3; margin-bottom:20px; background:#f8fafc;">
             <h3 style="margin-top:0;">⚡ Быстрый импорт вопросов</h3>
             <input id="import-part-name" type="text" placeholder="Название части" value="Основная часть" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc; margin-bottom:10px;">
-            <textarea id="import-text" style="width:100%; height:100px; padding:10px; border-radius:8px; border:1px solid #ccc; font-family:monospace;" placeholder="+++++ Вопрос 1...\\n==== Неверный\\n====# Верный..."></textarea>
+            <textarea id="import-text" style="width:100%; height:100px; padding:10px; border-radius:8px; border:1px solid #ccc; font-family:monospace;" placeholder="+++++\\nТекст вопроса\\n=====\\nНеверный вариант\\n=====\\n#Правильный вариант\\n+++++..."></textarea>
+            <div class="muted" style="margin:6px 0 10px; font-size:13px; text-align:left;">Каждый вопрос начинается отдельной строкой +++++; варианты отделяются отдельной строкой =====. Верный вариант помечается # в начале. Импортируются только вопросы с минимум двумя вариантами и ровно одной меткой #.</div>
             <button id="import-btn" class="btn-ok" style="margin-top:10px; width:auto; padding:8px 20px;" onclick="window.parseAndImportQuestions()">Импортировать вопросы</button>
         </div>
         <div class="card" style="box-shadow:none; border:2px dashed #8b5cf6; margin-bottom:20px; background:#faf5ff;">
