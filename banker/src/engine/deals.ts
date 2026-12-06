@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { releaseBorrowerUsage, releaseProvision } from './assets';
 import { interestForDays } from './interest';
 import { addDeal, addFlow, findDeal, postEntry, touchDeal, touchFlow } from './ledger';
 import { ZERO } from './money';
@@ -75,6 +76,22 @@ function paySequence(deal: Deal, cfg: GameConfig, horizonDay: Day): { payDay: Da
   return out;
 }
 
+/** Начисленные, но не полученные/не выплаченные проценты (за вычетом списанных при дефолте). */
+export function unpaidInterest(deal: Deal): Decimal {
+  const written = (deal.meta.interestWrittenOff as Decimal | undefined) ?? ZERO;
+  return deal.accrued.minus(deal.paid).minus(written);
+}
+
+/** Отменяет все ещё не проведённые платежи сделки. */
+export function cancelDealFlows(bank: BankState, deal: Deal): void {
+  for (const f of bank.flows) {
+    if (f.dealId === deal.id && f.status === 'scheduled') {
+      f.status = 'cancelled';
+      touchFlow(bank, f);
+    }
+  }
+}
+
 /** Накопленные проценты за дни startDay…coverEnd (включительно). */
 const cumInterest = (deal: Deal, coverEnd: Day): Decimal =>
   interestForDays(deal.principal, deal.rate, coverEnd - deal.startDay + 1);
@@ -143,16 +160,18 @@ export function openLiability(
 
 /** Начисляет проценты за день `day` накопленным итогом. Повторный вызов за тот же день ничего не делает. */
 export function accrueDeal(bank: BankState, ctx: GameContext, deal: Deal, day: Day): Decimal {
-  if (deal.side !== 'liability') throw new Error('Начисление по активам — Task 5');
+  if (deal.kind === 'bond_holding') return ZERO; // облигации переоцениваются целиком (assets.markBonds)
   if (deal.status !== 'active' || day < deal.startDay || day <= deal.accrualThrough) return ZERO;
   deal.accrualThrough = day;
   const last = deal.maturityDay === null ? day : Math.min(day, deal.maturityDay);
   const delta = cumInterest(deal, last).minus(deal.accrued);
   touchDeal(bank, deal);
   if (delta.lte(0)) return ZERO;
+  const lines = deal.side === 'liability'
+    ? [{ account: interestExpenseAccount(deal.kind), amount: delta }, { account: 'ACCRUED_PAYABLE' as const, amount: delta.neg() }]
+    : [{ account: 'ACCRUED_RECEIVABLE' as const, amount: delta }, { account: interestExpenseAccount(deal.kind), amount: delta.neg() }];
   postEntry(bank, {
-    day, kind: 'accrual', memo: `Начислены проценты: ${KIND_RU[deal.kind].name}`, dealId: deal.id,
-    lines: [{ account: interestExpenseAccount(deal.kind), amount: delta }, { account: 'ACCRUED_PAYABLE', amount: delta.neg() }],
+    day, kind: 'accrual', memo: `Начислены проценты: ${KIND_RU[deal.kind].name}`, dealId: deal.id, lines,
   }, ctx);
   deal.accrued = deal.accrued.plus(delta);
   return delta;
@@ -175,23 +194,46 @@ export function settleFlow(bank: BankState, ctx: GameContext, flow: CashFlow): v
   if (flow.status !== 'scheduled') return;
   const deal = flow.dealId ? findDeal(bank, flow.dealId) : undefined;
   if (!deal) throw new Error(`Поток ${flow.id} без сделки`);
-  if (deal.side !== 'liability') throw new Error('Платежи по активам — Task 5');
+  const liability = deal.side === 'liability';
   if (flow.kind === 'principal') {
     const amount = deal.principal;
-    postEntry(bank, {
-      day: ctx.day, kind: 'repay_principal', memo: KIND_RU[deal.kind].principalMemo, dealId: deal.id,
-      lines: [{ account: PRINCIPAL_ACCOUNT[deal.kind], amount }, { account: 'CASH', amount: amount.neg() }],
-    }, ctx);
+    if (liability) {
+      postEntry(bank, {
+        day: ctx.day, kind: 'repay_principal', memo: KIND_RU[deal.kind].principalMemo, dealId: deal.id,
+        lines: [{ account: PRINCIPAL_ACCOUNT[deal.kind], amount }, { account: 'CASH', amount: amount.neg() }],
+      }, ctx);
+      releaseCollateral(bank, deal);
+    } else if (deal.kind === 'bond_holding') {
+      // погашение облигаций: деньги по номиналу, разница с балансовой стоимостью — в доходы от облигаций
+      const carrying = deal.carrying;
+      postEntry(bank, {
+        day: ctx.day, kind: 'bond_maturity', memo: KIND_RU.bond_holding.principalMemo, dealId: deal.id,
+        lines: [
+          { account: 'CASH', amount },
+          { account: 'BONDS', amount: carrying.neg() },
+          { account: 'INC_BOND', amount: amount.minus(carrying).neg() },
+        ],
+      }, ctx);
+      deal.carrying = ZERO;
+    } else {
+      postEntry(bank, {
+        day: ctx.day, kind: 'receive_principal', memo: KIND_RU[deal.kind].principalMemo, dealId: deal.id,
+        lines: [{ account: 'CASH', amount }, { account: PRINCIPAL_ACCOUNT[deal.kind], amount: amount.neg() }],
+      }, ctx);
+      if (deal.kind === 'loan') {
+        releaseProvision(bank, ctx, deal);
+        releaseBorrowerUsage(ctx, deal);
+      }
+    }
     deal.status = 'repaid';
-    releaseCollateral(bank, deal);
     flow.amount = amount;
   } else if (flow.kind === 'interest') {
-    const amount = deal.accrued.minus(deal.paid);
+    const amount = unpaidInterest(deal);
     if (amount.gt(0)) {
-      postEntry(bank, {
-        day: ctx.day, kind: 'pay_interest', memo: KIND_RU[deal.kind].interestMemo, dealId: deal.id,
-        lines: [{ account: 'ACCRUED_PAYABLE', amount }, { account: 'CASH', amount: amount.neg() }],
-      }, ctx);
+      const lines = liability
+        ? [{ account: 'ACCRUED_PAYABLE' as const, amount }, { account: 'CASH' as const, amount: amount.neg() }]
+        : [{ account: 'CASH' as const, amount }, { account: 'ACCRUED_RECEIVABLE' as const, amount: amount.neg() }];
+      postEntry(bank, { day: ctx.day, kind: 'pay_interest', memo: KIND_RU[deal.kind].interestMemo, dealId: deal.id, lines }, ctx);
     }
     deal.paid = deal.paid.plus(amount);
     flow.amount = amount;

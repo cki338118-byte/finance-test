@@ -3,6 +3,7 @@ import type Decimal from 'decimal.js';
 import { defaultConfig, mergeConfig } from '../src/engine/config';
 import { balanceSheet, createBank, drainPending, postEntry } from '../src/engine/ledger';
 import { D, ZERO } from '../src/engine/money';
+import { bondPrice, buyBond, govYield } from '../src/engine/assets';
 import { reconcile } from '../src/engine/reconcile';
 import type { BankState, GameConfig, GameContext } from '../src/engine/types';
 
@@ -43,13 +44,22 @@ export function makeCtx(over: Partial<GameContext> = {}): GameContext {
   };
 }
 
-/** Банк с ровно заданными деньгами (капитал = деньги). Облигации появятся в Task 5. */
-export function makeBank(ctx: GameContext, opts: { id?: string; name?: string; cash?: Decimal } = {}): BankState {
+/**
+ * Банк с ровно заданными деньгами; капитал = деньги + стоимость облигаций (если заданы bondsFace/bondsTermDays).
+ */
+export function makeBank(
+  ctx: GameContext,
+  opts: { id?: string; name?: string; cash?: Decimal; bondsFace?: Decimal; bondsTermDays?: number } = {},
+): BankState {
   const bank = createBank(ctx, opts.id ?? 'b1', opts.name ?? 'Тест');
   const cash = opts.cash ?? ZERO;
-  if (cash.gt(0)) {
-    postEntry(bank, { day: ctx.day, kind: 'setup', memo: 'стартовый капитал', lines: [{ account: 'CASH', amount: cash }, { account: 'CAPITAL_PAID', amount: cash.neg() }] }, ctx);
+  const term = opts.bondsTermDays ?? 60;
+  const bondsCost = opts.bondsFace ? bondPrice(opts.bondsFace, govYield(ctx, term), term) : ZERO;
+  const capital = cash.plus(bondsCost);
+  if (capital.gt(0)) {
+    postEntry(bank, { day: ctx.day, kind: 'setup', memo: 'стартовый капитал', lines: [{ account: 'CASH', amount: capital }, { account: 'CAPITAL_PAID', amount: capital.neg() }] }, ctx);
   }
+  if (opts.bondsFace) buyBond(bank, ctx, opts.bondsFace, term);
   drainPending(bank);
   return bank;
 }
