@@ -1,0 +1,205 @@
+import Decimal from 'decimal.js';
+import { interestForDays } from './interest';
+import { addDeal, addFlow, findDeal, postEntry, touchDeal, touchFlow } from './ledger';
+import { ZERO } from './money';
+import type {
+  AccountCode, BankState, CashFlow, Day, Deal, DealKind, GameConfig, GameContext, InterestMode,
+} from './types';
+
+/** Счёт основной суммы для каждого вида сделки. */
+export const PRINCIPAL_ACCOUNT: Record<DealKind, AccountCode> = {
+  deposit_retail: 'DEPOSITS_RETAIL', deposit_corp: 'DEPOSITS_CORP', current_account: 'CURRENT_ACCOUNTS',
+  interbank_borrow: 'INTERBANK_LIAB', bond_issue: 'BONDS_ISSUED', repo: 'REPO', emergency: 'EMERGENCY',
+  loan: 'LOANS', interbank_lend: 'INTERBANK_ASSET', bond_holding: 'BONDS',
+};
+
+/** Счёт расходов (обязательства) или доходов (активы) по процентам. */
+const INTEREST_ACCOUNT: Partial<Record<DealKind, AccountCode>> = {
+  deposit_retail: 'EXP_DEPOSIT_INTEREST', deposit_corp: 'EXP_DEPOSIT_INTEREST', current_account: 'EXP_DEPOSIT_INTEREST',
+  interbank_borrow: 'EXP_INTERBANK_INTEREST', bond_issue: 'EXP_BOND_INTEREST', repo: 'EXP_REPO', emergency: 'EXP_EMERGENCY',
+  loan: 'INC_LOAN_INTEREST', interbank_lend: 'INC_INTERBANK',
+};
+
+/** Русские названия для календаря и сообщений. */
+export const KIND_RU: Record<DealKind, { name: string; principalMemo: string; interestMemo: string; cause: string }> = {
+  deposit_retail: { name: 'депозит населения', principalMemo: 'Возврат депозита населения', interestMemo: 'Проценты по депозиту населения', cause: 'возврата депозита' },
+  deposit_corp: { name: 'депозит предприятий', principalMemo: 'Возврат депозита предприятий', interestMemo: 'Проценты по депозиту предприятий', cause: 'возврата депозита' },
+  current_account: { name: 'текущие счета', principalMemo: 'Возврат средств с текущих счетов', interestMemo: 'Проценты по текущим счетам', cause: 'выплаты процентов по текущим счетам' },
+  interbank_borrow: { name: 'межбанковский кредит', principalMemo: 'Возврат межбанковского кредита', interestMemo: 'Проценты по межбанковскому кредиту', cause: 'возврата межбанковского кредита' },
+  bond_issue: { name: 'облигации банка', principalMemo: 'Погашение выпущенных облигаций', interestMemo: 'Проценты по облигациям банка', cause: 'погашения облигаций' },
+  repo: { name: 'РЕПО', principalMemo: 'Возврат денег по РЕПО', interestMemo: 'Проценты по РЕПО', cause: 'закрытия РЕПО' },
+  emergency: { name: 'аварийный кредит регулятора', principalMemo: 'Возврат аварийного кредита регулятора', interestMemo: 'Проценты по аварийному кредиту', cause: 'возврата аварийного кредита' },
+  loan: { name: 'кредит', principalMemo: 'Возврат кредита заёмщиком', interestMemo: 'Проценты по кредиту', cause: 'возврата кредита' },
+  interbank_lend: { name: 'межбанковский заём', principalMemo: 'Возврат межбанковского займа', interestMemo: 'Проценты по межбанковскому займу', cause: 'возврата займа' },
+  bond_holding: { name: 'облигации', principalMemo: 'Погашение облигаций', interestMemo: 'Доход по облигациям', cause: 'погашения облигаций' },
+};
+
+export const liabilityAccount = (kind: DealKind): AccountCode => PRINCIPAL_ACCOUNT[kind];
+export const interestExpenseAccount = (kind: DealKind): AccountCode => {
+  const a = INTEREST_ACCOUNT[kind];
+  if (!a) throw new Error(`Нет счёта процентов для ${kind}`);
+  return a;
+};
+
+/** День месяца (1…daysInMonth) совпадает с днём процентов. */
+export function isInterestDay(day: Day, cfg: GameConfig): boolean {
+  return ((day - 1) % cfg.daysInMonth) + 1 === cfg.interestDay;
+}
+
+/** Ближайший день процентов не раньше заданного дня. */
+export function nextInterestDay(onOrAfter: Day, cfg: GameConfig): Day {
+  let d = onOrAfter;
+  while (!isInterestDay(d, cfg)) d++;
+  return d;
+}
+
+/** Дни выплаты процентов и день, по который проценты накоплены к выплате. */
+function paySequence(deal: Deal, cfg: GameConfig, horizonDay: Day): { payDay: Day; coverEnd: Day }[] {
+  if (deal.interestMode === 'at_maturity') {
+    return deal.maturityDay === null ? [] : [{ payDay: deal.maturityDay, coverEnd: deal.maturityDay }];
+  }
+  const out: { payDay: Day; coverEnd: Day }[] = [];
+  const last = deal.maturityDay;
+  let from = deal.startDay;
+  for (;;) {
+    const pay = nextInterestDay(from, cfg);
+    if (last !== null) {
+      out.push({ payDay: pay, coverEnd: Math.min(pay, last) });
+      if (pay >= last) break;
+    } else {
+      if (pay > horizonDay) break;
+      out.push({ payDay: pay, coverEnd: pay });
+    }
+    from = pay + 1;
+  }
+  return out;
+}
+
+/** Накопленные проценты за дни startDay…coverEnd (включительно). */
+const cumInterest = (deal: Deal, coverEnd: Day): Decimal =>
+  interestForDays(deal.principal, deal.rate, coverEnd - deal.startDay + 1);
+
+function paymentAmounts(deal: Deal, cfg: GameConfig, horizonDay: Day): { payDay: Day; amount: Decimal }[] {
+  let prev = ZERO;
+  return paySequence(deal, cfg, horizonDay).map((s) => {
+    const cum = cumInterest(deal, s.coverEnd);
+    const amount = cum.minus(prev);
+    prev = cum;
+    return { payDay: s.payDay, amount };
+  });
+}
+
+/** Потоки процентов по накопленному итогу: сумма платежей = полные проценты без дрейфа копеек. */
+export function buildInterestFlows(deal: Deal, ctx: GameContext, horizonDay: Day): CashFlow[] {
+  const direction = deal.side === 'liability' ? 'out' : 'in';
+  return paymentAmounts(deal, ctx.config, horizonDay)
+    .filter((p) => p.amount.gt(0))
+    .map((p) => ({
+      id: ctx.newId(), bankId: deal.bankId, dealId: deal.id, dueDay: p.payDay, kind: 'interest' as const, direction,
+      amount: p.amount, status: 'scheduled' as const, memo: KIND_RU[deal.kind].interestMemo, paidDay: null,
+    }));
+}
+
+/** Сумма процентов, которая будет выплачена в указанный день по текущим условиям сделки (для календаря). */
+export function projectedInterestFlow(deal: Deal, dueDay: Day, ctx: GameContext): Decimal {
+  const horizon = ctx.totalDays + ctx.config.daysInMonth;
+  return paymentAmounts(deal, ctx.config, horizon).find((p) => p.payDay === dueDay)?.amount ?? ZERO;
+}
+
+export function openLiability(
+  bank: BankState,
+  ctx: GameContext,
+  p: {
+    kind: 'deposit_retail' | 'deposit_corp' | 'current_account' | 'interbank_borrow' | 'bond_issue' | 'repo' | 'emergency';
+    amount: Decimal; rate: Decimal; startDay?: Day; termDays: number | null; counterpartyId?: string;
+    fxUsd?: Decimal | null; interestMode?: InterestMode; meta?: Record<string, unknown>;
+  },
+): Deal {
+  const startDay = p.startDay ?? ctx.day;
+  const maturityDay = p.termDays === null ? null : startDay + p.termDays - 1;
+  const defaultMode: InterestMode =
+    p.kind === 'repo' || p.kind === 'interbank_borrow' || p.kind === 'emergency' ? 'at_maturity' : 'interest_day';
+  const deal: Deal = {
+    id: ctx.newId(), bankId: bank.id, kind: p.kind, side: 'liability',
+    counterpartyId: p.counterpartyId ?? (p.kind === 'emergency' ? 'regulator' : 'market'),
+    principal: p.amount, fxUsd: p.fxUsd ?? null, rate: p.rate, startDay, maturityDay,
+    interestMode: p.interestMode ?? defaultMode, accrued: ZERO, paid: ZERO, accrualThrough: startDay - 1,
+    status: 'active', carrying: p.amount, meta: { ...(p.meta ?? {}) },
+  };
+  postEntry(bank, {
+    day: startDay, kind: `open_${p.kind}`, memo: `Привлечено: ${KIND_RU[p.kind].name}`, dealId: deal.id,
+    lines: [{ account: 'CASH', amount: p.amount }, { account: PRINCIPAL_ACCOUNT[p.kind], amount: p.amount.neg() }],
+  }, ctx);
+  addDeal(bank, deal);
+  if (maturityDay !== null) {
+    addFlow(bank, {
+      id: ctx.newId(), bankId: bank.id, dealId: deal.id, dueDay: maturityDay, kind: 'principal', direction: 'out',
+      amount: p.amount, status: 'scheduled', memo: KIND_RU[p.kind].principalMemo, paidDay: null,
+    });
+  }
+  for (const f of buildInterestFlows(deal, ctx, ctx.totalDays + ctx.config.daysInMonth)) addFlow(bank, f);
+  return deal;
+}
+
+/** Начисляет проценты за день `day` накопленным итогом. Повторный вызов за тот же день ничего не делает. */
+export function accrueDeal(bank: BankState, ctx: GameContext, deal: Deal, day: Day): Decimal {
+  if (deal.side !== 'liability') throw new Error('Начисление по активам — Task 5');
+  if (deal.status !== 'active' || day < deal.startDay || day <= deal.accrualThrough) return ZERO;
+  deal.accrualThrough = day;
+  const last = deal.maturityDay === null ? day : Math.min(day, deal.maturityDay);
+  const delta = cumInterest(deal, last).minus(deal.accrued);
+  touchDeal(bank, deal);
+  if (delta.lte(0)) return ZERO;
+  postEntry(bank, {
+    day, kind: 'accrual', memo: `Начислены проценты: ${KIND_RU[deal.kind].name}`, dealId: deal.id,
+    lines: [{ account: interestExpenseAccount(deal.kind), amount: delta }, { account: 'ACCRUED_PAYABLE', amount: delta.neg() }],
+  }, ctx);
+  deal.accrued = deal.accrued.plus(delta);
+  return delta;
+}
+
+function releaseCollateral(bank: BankState, deal: Deal): void {
+  const col = deal.meta.collateral as { lotId: string; face: Decimal }[] | undefined;
+  if (!col) return;
+  for (const c of col) {
+    const lot = findDeal(bank, c.lotId);
+    if (!lot) continue;
+    const cur = (lot.meta.encumbered as Decimal | undefined) ?? ZERO;
+    lot.meta.encumbered = cur.minus(c.face);
+    touchDeal(bank, lot);
+  }
+}
+
+/** Проводит плановый платёж. Уже проведённый или отменённый поток повторно не проводится. */
+export function settleFlow(bank: BankState, ctx: GameContext, flow: CashFlow): void {
+  if (flow.status !== 'scheduled') return;
+  const deal = flow.dealId ? findDeal(bank, flow.dealId) : undefined;
+  if (!deal) throw new Error(`Поток ${flow.id} без сделки`);
+  if (deal.side !== 'liability') throw new Error('Платежи по активам — Task 5');
+  if (flow.kind === 'principal') {
+    const amount = deal.principal;
+    postEntry(bank, {
+      day: ctx.day, kind: 'repay_principal', memo: KIND_RU[deal.kind].principalMemo, dealId: deal.id,
+      lines: [{ account: PRINCIPAL_ACCOUNT[deal.kind], amount }, { account: 'CASH', amount: amount.neg() }],
+    }, ctx);
+    deal.status = 'repaid';
+    releaseCollateral(bank, deal);
+    flow.amount = amount;
+  } else if (flow.kind === 'interest') {
+    const amount = deal.accrued.minus(deal.paid);
+    if (amount.gt(0)) {
+      postEntry(bank, {
+        day: ctx.day, kind: 'pay_interest', memo: KIND_RU[deal.kind].interestMemo, dealId: deal.id,
+        lines: [{ account: 'ACCRUED_PAYABLE', amount }, { account: 'CASH', amount: amount.neg() }],
+      }, ctx);
+    }
+    deal.paid = deal.paid.plus(amount);
+    flow.amount = amount;
+  } else {
+    throw new Error(`Неизвестный вид потока: ${flow.kind}`);
+  }
+  flow.status = 'paid';
+  flow.paidDay = ctx.day;
+  touchFlow(bank, flow);
+  touchDeal(bank, deal);
+}

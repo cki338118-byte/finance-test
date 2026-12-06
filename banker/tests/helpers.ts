@@ -3,6 +3,7 @@ import type Decimal from 'decimal.js';
 import { defaultConfig, mergeConfig } from '../src/engine/config';
 import { balanceSheet, createBank, drainPending, postEntry } from '../src/engine/ledger';
 import { D, ZERO } from '../src/engine/money';
+import { reconcile } from '../src/engine/reconcile';
 import type { BankState, GameConfig, GameContext } from '../src/engine/types';
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends { toFixed: unknown } ? unknown : DeepPartial<T[K]> | unknown) : unknown };
@@ -53,7 +54,9 @@ export function makeBank(ctx: GameContext, opts: { id?: string; name?: string; c
   return bank;
 }
 
-/** Баланс сходится (Активы = Обязательства + Капитал + Прибыль). Сверка со сделками добавляется в Task 4. */
+/** Баланс сходится (Активы = Обязательства + Капитал + Прибыль) и остатки сделок совпадают с проводками. */
 export function expectBalanced(bank: BankState): void {
   expect(balanceSheet(bank).diff.toFixed(2), 'баланс не сходится').toBe('0.00');
+  const r = reconcile(bank);
+  expect(r.ok, 'сделки не сходятся с проводками: ' + JSON.stringify(r.diffs.map((d) => [d.account, d.ledger.toFixed(2), d.deals.toFixed(2)]))).toBe(true);
 }
