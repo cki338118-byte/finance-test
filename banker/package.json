@@ -1,0 +1,21 @@
+{
+  "name": "banker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Банкир — симулятор коммерческого банка (движок, база, API)",
+  "scripts": {
+    "test": "vitest run --exclude 'tests/db/**'",
+    "test:db": "vitest run tests/db",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0",
+    "postgres": "^3.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.8"
+  }
+}
