@@ -151,7 +151,7 @@ export function openLiability(
     status: 'active', carrying: p.amount, meta: { ...(p.meta ?? {}) },
   };
   postEntry(bank, {
-    day: startDay, kind: `open_${p.kind}`, memo: `Привлечено: ${KIND_RU[p.kind].name}`, dealId: deal.id,
+    day: ctx.day, kind: `open_${p.kind}`, memo: `Привлечено: ${KIND_RU[p.kind].name}`, dealId: deal.id,
     lines: [{ account: 'CASH', amount: p.amount }, { account: PRINCIPAL_ACCOUNT[p.kind], amount: p.amount.neg() }],
   }, ctx);
   addDeal(bank, deal);
