@@ -305,6 +305,8 @@ export function extendDeal(bank: BankState, ctx: GameContext, deal: Deal, extraD
   if (deal.maturityDay === null) throw new Error('Сделка без срока не продлевается');
   deal.meta.extension = { fromDay: deal.maturityDay + 1, rate: extensionRate };
   deal.maturityDay += extraDays;
+  // по договорённости о продлении проценты по продлённой части платятся вместе с её возвратом
+  deal.interestMode = 'at_maturity';
   touchDeal(bank, deal);
   rebuildFlows(bank, ctx, deal);
 }

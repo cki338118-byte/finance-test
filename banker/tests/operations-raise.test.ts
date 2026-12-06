@@ -262,6 +262,9 @@ describe('продление депозита', () => {
     expect(ext.principal.eq(BN(50))).toBe(true);
     const flows = (id: string) => bank.flows.filter((f) => f.dealId === id && f.status === 'scheduled').map((f) => [f.kind, f.dueDay]);
     expect(flows(ext.id)).toEqual(expect.arrayContaining([['principal', 26]]));
+    // договорённость о продлении: проценты по продлённой части платятся вместе с её возвратом (26-го), а не 25-го
+    expect(flows(ext.id).filter((f) => f[0] === 'interest')).toEqual([['interest', 26]]);
+    expect(flows(stay.id).filter((f) => f[0] === 'interest')).toEqual([['interest', 25]]);
     expect(flows(stay.id)).toEqual(expect.arrayContaining([['principal', 21]]));
     expect(balanceOf(bank, 'DEPOSITS_CORP').eq(BN(100))).toBe(true); // новых денег нет
     expect(balanceOf(bank, 'CASH').eq(BN(120))).toBe(true);
