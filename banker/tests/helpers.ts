@@ -1,6 +1,9 @@
+import { expect } from 'vitest';
+import type Decimal from 'decimal.js';
 import { defaultConfig, mergeConfig } from '../src/engine/config';
-import { D } from '../src/engine/money';
-import type { GameConfig, GameContext } from '../src/engine/types';
+import { balanceSheet, createBank, drainPending, postEntry } from '../src/engine/ledger';
+import { D, ZERO } from '../src/engine/money';
+import type { BankState, GameConfig, GameContext } from '../src/engine/types';
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends { toFixed: unknown } ? unknown : DeepPartial<T[K]> | unknown) : unknown };
 
@@ -37,4 +40,20 @@ export function makeCtx(over: Partial<GameContext> = {}): GameContext {
     newId: () => `id-${++n}`,
     ...over,
   };
+}
+
+/** Банк с ровно заданными деньгами (капитал = деньги). Облигации появятся в Task 5. */
+export function makeBank(ctx: GameContext, opts: { id?: string; name?: string; cash?: Decimal } = {}): BankState {
+  const bank = createBank(ctx, opts.id ?? 'b1', opts.name ?? 'Тест');
+  const cash = opts.cash ?? ZERO;
+  if (cash.gt(0)) {
+    postEntry(bank, { day: ctx.day, kind: 'setup', memo: 'стартовый капитал', lines: [{ account: 'CASH', amount: cash }, { account: 'CAPITAL_PAID', amount: cash.neg() }] }, ctx);
+  }
+  drainPending(bank);
+  return bank;
+}
+
+/** Баланс сходится (Активы = Обязательства + Капитал + Прибыль). Сверка со сделками добавляется в Task 4. */
+export function expectBalanced(bank: BankState): void {
+  expect(balanceSheet(bank).diff.toFixed(2), 'баланс не сходится').toBe('0.00');
 }
