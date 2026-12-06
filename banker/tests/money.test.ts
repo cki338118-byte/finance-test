@@ -23,6 +23,11 @@ describe('money', () => {
     expect(parseAmount(12)?.toFixed(2)).toBe('12.00');
   });
 
+  test('parseAmount отклоняет абсурдно большие суммы (больше 1e18), которые не поместились бы в базу', () => {
+    expect(parseAmount('1e18')?.toFixed(0)).toBe('1000000000000000000');
+    for (const huge of ['1e19', '1e30', D('1e25'), 1e21]) expect(parseAmount(huge as never)).toBeNull();
+  });
+
   test('parseAmount отклоняет мусор, ноль, минус и лишние знаки', () => {
     for (const bad of ['abc', '', '-5', '0', '1.005', NaN, null, undefined, Infinity, {}]) {
       expect(parseAmount(bad as unknown)).toBeNull();

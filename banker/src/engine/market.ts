@@ -1,9 +1,9 @@
 import type Decimal from 'decimal.js';
 import { openInterbankLend } from './assets';
 import { openLiability } from './deals';
-import { balanceOf } from './ledger';
+import { balanceOf, cloneBank } from './ledger';
 import { parseAmount } from './money';
-import { computeNorms } from './norms';
+import { computeNorms, normImpact } from './norms';
 import { msg } from './ru';
 import type { BankState, Blocker, Day, GameContext } from './types';
 
@@ -60,6 +60,19 @@ export function acceptOrder(
   const borrower = order.side === 'offer' ? taker : owner;
   const cash = balanceOf(lender, 'CASH');
   if (cash.lt(amount)) return rejected('no_cash', msg.lenderNoCash(amount, cash));
+
+  // Нормативы в режиме «запрещено» действуют и на межбанке: проверяем сделку на копиях обоих банков.
+  const simCtx = { ...ctx, market: { ...ctx.market }, borrowerUsage: { ...ctx.borrowerUsage } };
+  const simLender = cloneBank(lender);
+  const simBorrower = cloneBank(borrower);
+  openInterbankLend(simLender, simCtx, { counterpartyId: borrower.id, amount, rate: order.rate, termDays: order.termDays });
+  openLiability(simBorrower, simCtx, { kind: 'interbank_borrow', amount, rate: order.rate, termDays: order.termDays, counterpartyId: lender.id });
+  for (const [real, sim] of [[lender, simLender], [borrower, simBorrower]] as const) {
+    const before = computeNorms(real, ctx);
+    const after = computeNorms(sim, simCtx);
+    const bad = normImpact(before, after, ctx.config).find((i) => i.newViolation && after.find((n) => n.key === i.key)!.mode === 'forbid');
+    if (bad) return rejected('norm_forbidden', msg.normForbiddenFor(after.find((n) => n.key === bad.key)!.label, real.name));
+  }
 
   const lent = openInterbankLend(lender, ctx, { counterpartyId: borrower.id, amount, rate: order.rate, termDays: order.termDays });
   const borrowed = openLiability(borrower, ctx, {

@@ -8,6 +8,8 @@ import { balanceOf, balanceSheet } from '../src/engine/ledger';
 import { computeNorms } from '../src/engine/norms';
 import { previewOperation } from '../src/engine/operations';
 import { earningsReport } from '../src/engine/pnl';
+import { applyOperation } from '../src/engine/operations';
+import { fundingQuote } from '../src/engine/pricing';
 import { createInitialBank, defaultBorrowers } from '../src/engine/seed';
 import type { BankState, GameContext } from '../src/engine/types';
 import { expectBalanced, makeCtx } from './helpers';
@@ -121,5 +123,28 @@ describe('калибровка: что выгодно, а что нет', () => 
     expect(p.ok, p.blockers.map((x) => x.message).join('; ')).toBe(true);
     expect(p.loan!.netExpected.lt(0)).toBe(true);
     expect(p.loan!.verdict).toBe('bad');
+  });
+});
+
+describe('первый день игры', () => {
+  test('стартовые сделки не съедают дневные лимиты привлечения: студент может привлечь деньги в день 1', () => {
+    const [b] = mkBanks(1);
+    const cfg = ctx.config.limits.dailyRaise;
+    for (const instrument of ['deposit_retail', 'deposit_corp', 'current_account', 'bond_issue']) {
+      expect(fundingQuote(b, ctx, instrument, 30, false).limitLeftToday!.eq(cfg[instrument]), instrument).toBe(true);
+    }
+  });
+
+  test('пример из ТЗ: привлечь 200 млрд на 30 дней в первый день проходит', () => {
+    const [b] = mkBanks(1);
+    const r = applyOperation(b, ctx, { type: 'raise', instrument: 'deposit_corp', amount: BN(200), termDays: 30 });
+    expect(r.ok, JSON.stringify((r as { blockers?: unknown }).blockers)).toBe(true);
+    expect(applyOperation(b, ctx, { type: 'raise', instrument: 'deposit_retail', amount: BN(150), termDays: 30 }).ok).toBe(true);
+  });
+
+  test('а свои сегодняшние привлечения лимит по-прежнему уменьшают', () => {
+    const [b] = mkBanks(1);
+    applyOperation(b, ctx, { type: 'raise', instrument: 'deposit_corp', amount: BN(200), termDays: 30 });
+    expect(fundingQuote(b, ctx, 'deposit_corp', 30, false).limitLeftToday!.eq(BN(100))).toBe(true);
   });
 });

@@ -41,7 +41,7 @@ export function fundingQuote(
   let limitLeftToday: Decimal | null = null;
   if (dailyMax) {
     const raised = bank.deals
-      .filter((d) => d.kind === instrument && d.startDay === ctx.day && d.counterpartyId !== 'regulator')
+      .filter((d) => d.kind === instrument && d.startDay === ctx.day && d.counterpartyId !== 'regulator' && !d.meta.opening)
       .reduce((s, d) => s.plus(d.principal), ZERO);
     const left = dailyMax.times(ctx.market.depositCapacityFactor).minus(raised);
     limitLeftToday = left.gt(0) ? left : D(0);

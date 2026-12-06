@@ -75,6 +75,8 @@ export const msg = {
   bondSell: (face: Decimal, proceeds: Decimal) =>
     `Вы продадите облигации номиналом ${formatSum(face)} и получите ${formatSum(proceeds)}. Продажа раньше срока обходится дешевле, чем кассовый разрыв, но вы откажетесь от дохода по этим облигациям.`,
 
+  normForbiddenFor: (label: string, bankName: string) =>
+    `Сделка нарушила бы запрещённый норматив «${label}» у банка «${bankName}».`,
   normWarning: (label: string, direction: 'min' | 'max', value: Decimal | null, fine: Decimal) =>
     `Внимание! После операции норматив «${label}» будет нарушен`
     + (value ? ` (${direction === 'min' ? 'снизится' : 'вырастет'} до ${formatPercent(value, 0)})` : '')

@@ -107,6 +107,46 @@ describe('принятие заявки', () => {
   });
 });
 
+describe('нормативы в режиме «запрещено» действуют и на межбанке', () => {
+  const forbidCtx = () => makeCtx({ borrowers: [borrower], config: testConfig({ norms: { ...noNormFines, lcr: { mode: 'forbid', fine: { fixed: '0', pct: '0' } } } }) });
+  const outflow = (bank: BankState, amount: number) =>
+    bank.flows.push({ id: `o-${bank.id}`, bankId: bank.id, dealId: null, dueDay: 10, kind: 'principal', direction: 'out', amount: BN(amount), status: 'scheduled', memo: 'тест', paidDay: null });
+
+  test('кредитор не может выдать заём, после которого нарушил бы запрещённый норматив; оба банка не меняются', () => {
+    const c = forbidCtx();
+    const lender = makeBank(c, { id: 'b1', name: 'Альфа', cash: BN(100) });
+    const borrowerBank = makeBank(c, { id: 'b2', name: 'Бета', cash: BN(20) });
+    outflow(lender, 80); // LCR кредитора 100 / 80 = 1,25 — выполнен; после займа 50 млрд — 0,625
+    const o = order({ bankId: 'b1', side: 'offer', amount: BN(50), remaining: BN(50) });
+    const entries = [lender.entries.length, borrowerBank.entries.length];
+    const r = acceptOrder(o, borrowerBank, lender, c, BN(50));
+    expect(r).toMatchObject({ ok: false, blockers: [{ code: 'norm_forbidden' }] });
+    expect([lender.entries.length, borrowerBank.entries.length]).toEqual(entries);
+    expect(lender.deals).toHaveLength(0);
+    expect(borrowerBank.deals).toHaveLength(0);
+  });
+
+  test('заёмщик тоже не может нарушить запрещённый норматив новым долгом (отток растёт на заём и проценты, а деньги — только на заём)', () => {
+    const c = forbidCtx();
+    const lender = makeBank(c, { id: 'b1', name: 'Альфа', cash: BN(1000) });
+    const taker = makeBank(c, { id: 'b2', name: 'Бета', cash: BN(10) });
+    outflow(taker, 9.99); // LCR заёмщика 10 / 9,99 — выполнен с запасом 0,1%
+    const o = order({ bankId: 'b1', side: 'offer', amount: BN(10), remaining: BN(10), termDays: 5 });
+    const entries = [lender.entries.length, taker.entries.length];
+    const r = acceptOrder(o, taker, lender, c, BN(10)); // после займа: 20 / (9,99 + 10 + проценты 0,22) ≈ 0,99
+    expect(r).toMatchObject({ ok: false, blockers: [{ code: 'norm_forbidden' }] });
+    expect((r as { blockers: { message: string }[] }).blockers[0].message).toContain('Бета');
+    expect([lender.entries.length, taker.entries.length]).toEqual(entries);
+  });
+
+  test('если норматив не нарушается — сделка проходит и в режиме «запрещено»', () => {
+    const c = forbidCtx();
+    const lender = makeBank(c, { id: 'b1', name: 'Альфа', cash: BN(100) });
+    const taker = makeBank(c, { id: 'b2', name: 'Бета', cash: BN(20) });
+    expect(acceptOrder(order({ bankId: 'b1', amount: BN(10), remaining: BN(10) }), taker, lender, c, BN(10)).ok).toBe(true);
+  });
+});
+
 describe('размещение заявки', () => {
   const place = (over: Record<string, unknown> = {}) => ({ side: 'offer' as const, amount: BN(10), rate: D('0.16'), termDays: 5, ...over });
 

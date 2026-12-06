@@ -131,6 +131,14 @@ describe('Review Focus: некорректный ввод', () => {
     }
   });
 
+  test('абсурдно большая сумма → bad_amount, а не исключение (иначе в базе переполнение числа)', () => {
+    for (const type of ['raise', 'repo', 'capital'] as const) {
+      const huge = D('1e30');
+      const input: OperationInput = type === 'raise' ? raise(huge as never) : type === 'repo' ? { type, amount: huge, termDays: 5 } : { type, amount: huge };
+      expect(validateOperation(bank, ctx, input)[0].code, type).toBe('bad_amount');
+    }
+  });
+
   test('срок вне границ или не целый → bad_term', () => {
     for (const t of [6, 61, 0, 7.5]) expect(validateOperation(bank, ctx, raise(BN(10), t))[0].code).toBe('bad_term');
     expect(validateOperation(bank, ctx, { type: 'raise', instrument: 'deposit_corp', amount: BN(10) })[0].code).toBe('bad_term');
