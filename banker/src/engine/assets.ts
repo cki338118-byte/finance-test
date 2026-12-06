@@ -253,7 +253,8 @@ export function sellBond(bank: BankState, ctx: GameContext, lot: Deal, face: Dec
 export function markBonds(bank: BankState, ctx: GameContext, day: Day): Decimal {
   let total = ZERO;
   for (const lot of bank.deals) {
-    if (lot.kind !== 'bond_holding' || lot.status !== 'active' || day < lot.startDay) continue;
+    // день startDay − 1 — утренняя переоценка лота, купленного сегодня (например, после события на рынке)
+    if (lot.kind !== 'bond_holding' || lot.status !== 'active' || day < lot.startDay - 1) continue;
     const rem = Math.max((lot.maturityDay as Day) - day, 0);
     const target = bondPrice(lot.principal, govYield(ctx, rem), rem);
     const delta = target.minus(lot.carrying);

@@ -1,7 +1,9 @@
 import type Decimal from 'decimal.js';
 import { formatSum } from '../lib/format';
 import { markBonds } from './assets';
-import { accrueDeal, openLiability, settleFlow } from './deals';
+import { accrueDeal, settleFlow } from './deals';
+import { coverShortfall, pushNews } from './emergency';
+import { applyEvent, autoInspection } from './events';
 import { balanceOf, balanceSheet, postEntry } from './ledger';
 import { ZERO, round2 } from './money';
 import { checkLicense, revokeLicense } from './license';
@@ -16,37 +18,6 @@ export interface DayCloseResult {
 const emptyResult = (day: Day): DayCloseResult => ({
   day, accrued: ZERO, paidIn: ZERO, paidOut: ZERO, emergencyDrawn: ZERO, fines: ZERO, violations: [], revoked: false, snapshot: null,
 });
-
-function pushNews(bank: BankState, ctx: GameContext, kind: string, text: string): void {
-  bank.pending.newsNew.push({ gameId: ctx.gameId, bankId: bank.id, day: ctx.day, kind, text });
-}
-
-/**
- * Если денег не хватает — банк автоматически берёт аварийный кредит регулятора (на 1 день, под высокую ставку).
- * Штраф 1% начисляется только на «новый» долг: сумма, которая не покрывает возврат прежнего аварийного кредита.
- */
-function coverShortfall(bank: BankState, ctx: GameContext, rolled: Decimal, withFine: boolean): { drawn: Decimal; fine: Decimal } {
-  const cash = balanceOf(bank, 'CASH');
-  if (cash.gte(0)) return { drawn: ZERO, fine: ZERO };
-  const shortage = cash.neg();
-  const newDebt = shortage.minus(rolled).gt(0) ? shortage.minus(rolled) : ZERO;
-  const fine = withFine ? round2(newDebt.times(ctx.config.rates.emergencyFine)) : ZERO;
-  if (fine.gt(0)) {
-    postEntry(bank, {
-      day: ctx.day, kind: 'fine_emergency', memo: 'Штраф за кассовый разрыв',
-      lines: [{ account: 'EXP_FINES', amount: fine }, { account: 'CASH', amount: fine.neg() }],
-    }, ctx);
-    pushNews(bank, ctx, 'fine', `Штраф ${formatSum(fine)} за кассовый разрыв: не хватило денег на платежи, банк получил аварийный кредит регулятора.`);
-  }
-  openLiability(bank, ctx, {
-    kind: 'emergency', amount: shortage.plus(fine), rate: ctx.config.rates.emergencyRate, startDay: ctx.day + 1, termDays: 1,
-    counterpartyId: 'regulator',
-  });
-  if (!withFine || newDebt.gt(0)) {
-    pushNews(bank, ctx, 'emergency', `Не хватило ${formatSum(shortage)} на платежи. Банк получил аварийный кредит регулятора под ${ctx.config.rates.emergencyRate.times(100).toFixed(0)}% годовых.`);
-  }
-  return { drawn: shortage.plus(fine), fine };
-}
 
 /**
  * Закрытие игрового дня для одного банка (дизайн §6.6): начисления → плановые платежи (поступления, потом выплаты)
@@ -122,6 +93,14 @@ export function closeDayForBank(bank: BankState, ctx: GameContext): DayCloseResu
   const second = coverShortfall(bank, ctx, ZERO, false);
   result.emergencyDrawn = result.emergencyDrawn.plus(second.drawn);
 
+  // предложения вкладчиков, срок которых истёк
+  for (const o of bank.offers) {
+    if (o.status === 'open' && day >= o.expiresDay) {
+      o.status = 'expired';
+      bank.pending.offersTouched.add(o.id);
+    }
+  }
+
   // 5. Счётчики для проверки лицензии
   bank.emergencyStreak = balanceOf(bank, 'EMERGENCY').gt(0) ? bank.emergencyStreak + 1 : 0;
   const car = computeNorms(bank, ctx).find((n) => n.key === 'car');
@@ -140,6 +119,9 @@ export function closeDayForGame(banks: BankState[], ctx: GameContext): Record<st
   const ordered = [...banks].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const results: Record<string, DayCloseResult> = {};
   for (const b of ordered) results[b.id] = closeDayForBank(b, ctx);
+  for (const b of ordered) {
+    if (b.status === 'active' && autoInspection(b, ctx)) applyEvent([b], ctx, { type: 'inspection', bankIds: [b.id] });
+  }
   for (const b of ordered) {
     if (b.status !== 'active') continue;
     const lic = checkLicense(b, ctx);

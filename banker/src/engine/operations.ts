@@ -136,6 +136,13 @@ function staticBlockers(bank: BankState, ctx: GameContext, input: OperationInput
       const free = lot && lot.kind === 'bond_holding' && lot.status === 'active' ? lot.principal.minus(encumberedOf(lot)) : ZERO;
       return input.face.gt(free) ? [{ code: 'no_bonds', message: msg.noBonds(free) }] : [];
     }
+    case 'accept_offer': {
+      const offer = bank.offers.find((o) => o.id === input.offerId);
+      if (!offer) return [{ code: 'offer_not_found', message: msg.offerNotFound() }];
+      if (offer.status !== 'open') return [{ code: 'offer_not_open', message: msg.offerNotOpen() }];
+      if (ctx.day > offer.expiresDay) return [{ code: 'offer_expired', message: msg.offerExpired() }];
+      return [];
+    }
     default:
       return [{ code: 'unsupported_operation', message: msg.unsupported() }];
   }
@@ -336,6 +343,26 @@ function execute(bank: BankState, ctx: GameContext, input: OperationInput): Exec
         terms: { amount: input.face, rate: null, termDays: null, startDay: ctx.day, maturityDay: null, totalInterest: ZERO, interestDays: [], principalDay: null },
         headline: msg.bondSell(input.face, proceeds),
         profit: { thisMonth: proceeds.minus(carryPart), untilMaturity: proceeds.minus(input.face) },
+      };
+    }
+    case 'accept_offer': {
+      const offer = bank.offers.find((o) => o.id === input.offerId)!;
+      const deal = openLiability(bank, ctx, { kind: offer.kind, amount: offer.amount, rate: offer.rate, termDays: offer.termDays });
+      offer.status = 'accepted';
+      bank.pending.offersTouched.add(offer.id);
+      const interestDays = bank.flows.filter((f) => f.dealId === deal.id && f.kind === 'interest').map((f) => f.dueDay);
+      const totalInterest = interestForDays(offer.amount, offer.rate, offer.termDays);
+      return {
+        loan: null,
+        terms: {
+          amount: offer.amount, rate: offer.rate, termDays: offer.termDays, startDay: deal.startDay, maturityDay: deal.maturityDay,
+          totalInterest, interestDays, principalDay: deal.maturityDay,
+        },
+        headline: msg.raiseTerm(offer.amount, offer.termDays, offer.rate, totalInterest, deal.maturityDay as Day, interestDays, dim),
+        profit: {
+          thisMonth: interestThisMonth(offer.amount, offer.rate, deal.startDay, deal.maturityDay as Day, ctx).neg(),
+          untilMaturity: totalInterest.neg(),
+        },
       };
     }
     default:
