@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { freshDb, TEST_DATABASE_URL, type Sql } from './setup';
+import { closeDb, freshDb, TEST_DATABASE_URL, type Sql } from './setup';
 
 const maybe = TEST_DATABASE_URL ? describe : describe.skip;
 
 maybe('схема banker', () => {
   let sql: Sql;
   beforeAll(async () => { sql = await freshDb(); });
-  afterAll(async () => { await sql.end(); });
+  afterAll(async () => { await closeDb(sql); });
 
   const newGame = async () => (await sql`insert into banker.games (name) values ('тест') returning id`)[0].id as string;
   const newBank = async (gameId: string, name = 'Банк') =>

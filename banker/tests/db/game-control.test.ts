@@ -5,14 +5,14 @@ import {
   GameStateError, RoundBalanceError, StaleDay, addBank, advanceToDay, closeDay, closeRound, commitOp, createGame, setPaused, startGame,
   verifyRoundBalance,
 } from '../../src/server/service';
-import { freshDb, TEST_DATABASE_URL, type Sql } from './setup';
+import { closeDb, freshDb, TEST_DATABASE_URL, type Sql } from './setup';
 
 const maybe = TEST_DATABASE_URL ? describe : describe.skip;
 
 maybe('управление игрой', () => {
   let sql: Sql;
   beforeAll(async () => { sql = await freshDb(); });
-  afterAll(async () => { await sql.end(); });
+  afterAll(async () => { await closeDb(sql); });
 
   async function makeGame(names = ['Альфа', 'Бета'], opts: { totalDays?: number } = {}) {
     const { gameId } = await createGame(sql, { name: 'Игра', seed: 3, totalDays: opts.totalDays });

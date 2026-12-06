@@ -9,7 +9,7 @@ import { addBank, commitOp, createGame, previewOp } from '../../src/server/servi
 import { loadBank, loadGame } from '../../src/server/persistence';
 import type { OperationInput } from '../../src/engine/types';
 import { expectBalanced, makeCtx } from '../helpers';
-import { freshDb, TEST_DATABASE_URL, type Sql } from './setup';
+import { closeDb, freshDb, TEST_DATABASE_URL, type Sql } from './setup';
 
 const maybe = TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -19,7 +19,7 @@ maybe('операции в базе данных', () => {
   let banks: string[];
 
   beforeAll(async () => { sql = await freshDb(); });
-  afterAll(async () => { await sql.end(); });
+  afterAll(async () => { await closeDb(sql); });
 
   beforeEach(async () => {
     ({ gameId } = await createGame(sql, { name: 'Тест', seed: 5 }));
