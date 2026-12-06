@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { BN, D } from '../src/engine/money';
-import { dayOrdinal, formatPercent, formatSum } from '../src/lib/format';
+import { dayLabel, dayOrdinal, formatPercent, formatSum, plural } from '../src/lib/format';
 
 describe('format', () => {
   test('суммы в млрд, млн и суммах', () => {
@@ -30,5 +30,18 @@ describe('format', () => {
     expect(dayOrdinal(21)).toBe('21-го числа');
     expect(dayOrdinal(55)).toBe('25-го числа');
     expect(dayOrdinal(31)).toBe('1-го числа');
+  });
+});
+
+describe('склонение и подписи дней', () => {
+  test('plural: 1 день, 2 дня, 5 дней, 11 дней, 21 день, 22 дня', () => {
+    const w = ['день', 'дня', 'дней'] as const;
+    expect([1, 2, 4, 5, 11, 12, 21, 22, 25, 30].map((n) => plural(n, ...w))).toEqual(
+      ['день', 'дня', 'дня', 'дней', 'дней', 'дней', 'день', 'дня', 'дней', 'дней'],
+    );
+  });
+  test('dayLabel: для второго месяца добавляется пометка', () => {
+    expect(dayLabel(30)).toBe('30-го числа');
+    expect(dayLabel(55)).toBe('25-го числа (2-й месяц)');
   });
 });

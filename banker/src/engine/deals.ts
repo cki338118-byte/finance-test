@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import { releaseBorrowerUsage, releaseProvision } from './assets';
 import { interestForDays } from './interest';
 import { addDeal, addFlow, findDeal, postEntry, touchDeal, touchFlow } from './ledger';
-import { ZERO } from './money';
+import { ZERO, round2 } from './money';
 import type {
   AccountCode, BankState, CashFlow, Day, Deal, DealKind, GameConfig, GameContext, InterestMode,
 } from './types';
@@ -92,9 +92,16 @@ export function cancelDealFlows(bank: BankState, deal: Deal): void {
   }
 }
 
-/** Накопленные проценты за дни startDay…coverEnd (включительно). */
-const cumInterest = (deal: Deal, coverEnd: Day): Decimal =>
-  interestForDays(deal.principal, deal.rate, coverEnd - deal.startDay + 1);
+/**
+ * Накопленные проценты за дни startDay…coverEnd (включительно).
+ * Если сделка продлена, за дни продления действует ставка продления (meta.extension).
+ */
+function cumInterest(deal: Deal, coverEnd: Day): Decimal {
+  const ext = deal.meta.extension as { fromDay: Day; rate: Decimal } | undefined;
+  if (!ext || coverEnd < ext.fromDay) return interestForDays(deal.principal, deal.rate, coverEnd - deal.startDay + 1);
+  return interestForDays(deal.principal, deal.rate, ext.fromDay - deal.startDay)
+    .plus(interestForDays(deal.principal, ext.rate, coverEnd - ext.fromDay + 1));
+}
 
 function paymentAmounts(deal: Deal, cfg: GameConfig, horizonDay: Day): { payDay: Day; amount: Decimal }[] {
   let prev = ZERO;
@@ -244,4 +251,52 @@ export function settleFlow(bank: BankState, ctx: GameContext, flow: CashFlow): v
   flow.paidDay = ctx.day;
   touchFlow(bank, flow);
   touchDeal(bank, deal);
+}
+
+/** Заново строит график будущих платежей сделки (после изменения суммы или срока). Прошедшие дни не трогает. */
+export function rebuildFlows(bank: BankState, ctx: GameContext, deal: Deal): void {
+  cancelDealFlows(bank, deal);
+  if (deal.maturityDay !== null) {
+    addFlow(bank, {
+      id: ctx.newId(), bankId: bank.id, dealId: deal.id, dueDay: deal.maturityDay, kind: 'principal',
+      direction: deal.side === 'liability' ? 'out' : 'in', amount: deal.principal, status: 'scheduled',
+      memo: KIND_RU[deal.kind].principalMemo, paidDay: null,
+    });
+  }
+  for (const f of buildInterestFlows(deal, ctx, ctx.totalDays + ctx.config.daysInMonth)) {
+    if (f.dueDay >= ctx.day) addFlow(bank, f);
+  }
+}
+
+/**
+ * Выделяет из сделки часть `amount` в отдельную сделку. Начисленные и выплаченные проценты делятся
+ * пропорционально; проводок нет (суммы на счетах не меняются). Платежи остатка пересобираются,
+ * платежи выделенной части строит вызывающий (rebuildFlows).
+ */
+export function splitDeal(bank: BankState, ctx: GameContext, deal: Deal, amount: Decimal): Deal {
+  const total = deal.principal;
+  const share = (x: Decimal) => round2(x.times(amount).div(total));
+  const child: Deal = {
+    ...deal, id: ctx.newId(), principal: amount, carrying: amount,
+    accrued: share(deal.accrued), paid: share(deal.paid), meta: { ...deal.meta },
+    fxUsd: deal.fxUsd ? share(deal.fxUsd) : null,
+  };
+  deal.accrued = deal.accrued.minus(child.accrued);
+  deal.paid = deal.paid.minus(child.paid);
+  if (deal.fxUsd && child.fxUsd) deal.fxUsd = deal.fxUsd.minus(child.fxUsd);
+  deal.principal = total.minus(amount);
+  deal.carrying = deal.principal;
+  addDeal(bank, child);
+  touchDeal(bank, deal);
+  rebuildFlows(bank, ctx, deal);
+  return child;
+}
+
+/** Продлевает срочную сделку на `extraDays` дней; за дни продления действует `extensionRate`. */
+export function extendDeal(bank: BankState, ctx: GameContext, deal: Deal, extraDays: number, extensionRate: Decimal): void {
+  if (deal.maturityDay === null) throw new Error('Сделка без срока не продлевается');
+  deal.meta.extension = { fromDay: deal.maturityDay + 1, rate: extensionRate };
+  deal.maturityDay += extraDays;
+  touchDeal(bank, deal);
+  rebuildFlows(bank, ctx, deal);
 }

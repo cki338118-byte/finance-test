@@ -197,7 +197,18 @@ export function buyBond(bank: BankState, ctx: GameContext, face: Decimal, termDa
   return lot;
 }
 
-const encumberedOf = (lot: Deal): Decimal => (lot.meta.encumbered as Decimal | undefined) ?? ZERO;
+export const encumberedOf = (lot: Deal): Decimal => (lot.meta.encumbered as Decimal | undefined) ?? ZERO;
+
+/** Часть балансовой стоимости лота, не заложенная по РЕПО. */
+export const freeCarrying = (lot: Deal): Decimal =>
+  lot.principal.isZero() ? ZERO : round2(lot.carrying.times(lot.principal.minus(encumberedOf(lot))).div(lot.principal));
+
+/** Балансовая стоимость всех незаложенных облигаций. */
+export function freeBondValue(bank: BankState): Decimal {
+  return bank.deals
+    .filter((d) => d.kind === 'bond_holding' && d.status === 'active')
+    .reduce((s, d) => s.plus(freeCarrying(d)), ZERO);
+}
 
 /** Номинал облигаций, не заложенных по РЕПО. */
 export function freeBondFace(bank: BankState): Decimal {

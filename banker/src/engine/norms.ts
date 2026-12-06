@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { formatSum } from '../lib/format';
+import { freeCarrying } from './assets';
 import { forecastCash } from './calendar';
 import { balanceOf, balanceSheet, profitBetween } from './ledger';
 import { D, ZERO, round2 } from './money';
@@ -32,10 +33,6 @@ export function capitalOf(bank: BankState): Decimal {
 const activeDeals = (bank: BankState, pred: (d: Deal) => boolean): Deal[] =>
   bank.deals.filter((d) => d.status === 'active' && pred(d));
 const sumOf = (deals: Deal[], f: (d: Deal) => Decimal): Decimal => deals.reduce((s, d) => s.plus(f(d)), ZERO);
-const encumberedOf = (lot: Deal): Decimal => (lot.meta.encumbered as Decimal | undefined) ?? ZERO;
-/** Часть балансовой стоимости лота, не заложенная по РЕПО. */
-const freeCarrying = (lot: Deal): Decimal =>
-  lot.principal.isZero() ? ZERO : round2(lot.carrying.times(lot.principal.minus(encumberedOf(lot))).div(lot.principal));
 
 /** Высоколиквидные активы: деньги + незаложенные гособлигации (по балансовой стоимости). */
 export function highLiquidAssets(bank: BankState, _ctx?: GameContext): Decimal {

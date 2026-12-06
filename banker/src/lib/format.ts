@@ -38,3 +38,19 @@ export function dayOrdinal(day: number, daysInMonth = 30): string {
   const dom = ((day - 1) % daysInMonth) + 1;
   return `${dom}-го числа`;
 }
+
+/** Склонение по числу: plural(21, 'день', 'дня', 'дней') → 'день'. */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+/** Подпись дня: «30-го числа»; для второго и следующих месяцев — «25-го числа (2-й месяц)». */
+export function dayLabel(day: number, daysInMonth = 30): string {
+  const month = Math.ceil(day / daysInMonth);
+  const o = dayOrdinal(day, daysInMonth);
+  return month <= 1 ? o : `${o} (${month}-й месяц)`;
+}
