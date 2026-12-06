@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
-import { encumberedOf, freeBondValue } from './assets';
+import {
+  bondPrice, buyBond, encumberedOf, expectedLoss, freeBondValue, govYield, maxBorrowerRate, openLoan, sellBond,
+} from './assets';
 import { findGaps, forecastCash, gapMessage } from './calendar';
 import { extendDeal, openLiability, splitDeal } from './deals';
 import { interestForDays } from './interest';
@@ -27,6 +29,7 @@ export interface OperationPreview {
 
 interface Exec {
   terms: OperationTerms; headline: string; profit: { thisMonth: Decimal; untilMaturity: Decimal }; loan: LoanAssessment | null;
+  warnings?: Warning[];
 }
 
 const copyCtx = (ctx: GameContext): GameContext => ({
@@ -97,9 +100,88 @@ function staticBlockers(bank: BankState, ctx: GameContext, input: OperationInput
       if (input.amount.gt(deal.principal)) return [{ code: 'bad_amount', message: msg.badAmount() }];
       return [];
     }
+    case 'loan': {
+      if (!parseAmount(input.amount)) return [{ code: 'bad_amount', message: msg.badAmount() }];
+      if (!Decimal.isDecimal(input.rate) || input.rate.lte(0) || input.rate.gte(1)) return [{ code: 'bad_rate', message: msg.badRate() }];
+      const lt = cfg.loanTypes[input.loanType];
+      if (!lt) return [{ code: 'bad_loan_type', message: msg.badLoanType() }];
+      const br = ctx.borrowers.find((b) => b.id === input.borrowerId);
+      if (!br) return [{ code: 'unknown_borrower', message: msg.unknownBorrower() }];
+      if (!br.loanTypes.includes(input.loanType)) return [{ code: 'loan_type_not_allowed', message: msg.loanTypeNotAllowed() }];
+      const tb = termBlocker(input.termDays, 1, lt.maxDays);
+      if (tb.length) return tb;
+      if (!lt.collaterals.includes(input.collateral) || !br.collaterals.includes(input.collateral)) {
+        return [{ code: 'collateral_not_allowed', message: msg.collateralNotAllowed() }];
+      }
+      const max = maxBorrowerRate(br, ctx);
+      if (input.rate.gt(max)) return [{ code: 'rate_too_high', message: msg.rateTooHigh(max) }];
+      const left = br.demandLimit.minus(ctx.borrowerUsage[br.id] ?? ZERO);
+      if (input.amount.gt(left)) return [{ code: 'borrower_demand', message: msg.borrowerDemand(left.gt(0) ? left : ZERO) }];
+      const cash = balanceOf(bank, 'CASH');
+      if (cash.lt(input.amount)) return [{ code: 'no_cash', message: msg.needCash(input.amount, cash) }];
+      return [];
+    }
+    case 'bond_buy': {
+      if (!parseAmount(input.face)) return [{ code: 'bad_amount', message: msg.badAmount() }];
+      const t = cfg.limits.terms.bond_buy;
+      const tb = termBlocker(input.termDays, t.min, t.max);
+      if (tb.length) return tb;
+      const price = bondPrice(input.face, govYield(ctx, input.termDays), input.termDays);
+      const cash = balanceOf(bank, 'CASH');
+      return cash.lt(price) ? [{ code: 'no_cash', message: msg.needCash(price, cash) }] : [];
+    }
+    case 'bond_sell': {
+      if (!parseAmount(input.face)) return [{ code: 'bad_amount', message: msg.badAmount() }];
+      const lot = findDeal(bank, input.lotId);
+      const free = lot && lot.kind === 'bond_holding' && lot.status === 'active' ? lot.principal.minus(encumberedOf(lot)) : ZERO;
+      return input.face.gt(free) ? [{ code: 'no_bonds', message: msg.noBonds(free) }] : [];
+    }
     default:
       return [{ code: 'unsupported_operation', message: msg.unsupported() }];
   }
+}
+
+/** Средневзвешенная ставка по всем привлечённым деньгам банка («стоимость ваших денег»). */
+function averageFundingRate(bank: BankState): Decimal {
+  let sum = ZERO;
+  let weight = ZERO;
+  for (const d of bank.deals) {
+    if (d.side !== 'liability' || d.status !== 'active') continue;
+    sum = sum.plus(d.principal.times(d.rate));
+    weight = weight.plus(d.principal);
+  }
+  return weight.isZero() ? ZERO : sum.div(weight);
+}
+
+function assessLoan(
+  bank: BankState, ctx: GameContext, input: Extract<OperationInput, { type: 'loan' }>, fundingRate: Decimal,
+  schedule: LoanAssessment['schedule'],
+): LoanAssessment {
+  const cfg = ctx.config;
+  const br = ctx.borrowers.find((b) => b.id === input.borrowerId)!;
+  const expectedIncome = interestForDays(input.amount, input.rate, input.termDays);
+  const fee = round2(input.amount.times(cfg.loanTypes[input.loanType].fee));
+  const loss = expectedLoss(input.amount, input.termDays, br.rating, input.collateral, cfg);
+  const netExpected = expectedIncome.plus(fee).minus(loss);
+  const fundingCost = round2(input.amount.times(fundingRate).times(input.termDays).div(365));
+  const netAfterFunding = netExpected.minus(fundingCost);
+  const weak = br.rating === 'C' || br.rating === 'D';
+  const reasons: string[] = [];
+  let verdict: LoanAssessment['verdict'] = 'good';
+  if (netExpected.lte(0)) {
+    verdict = 'bad';
+    reasons.push(msg.loanLossBigger(loss, expectedIncome.plus(fee)));
+  } else if (netAfterFunding.lte(0) || weak) {
+    verdict = 'risky';
+    if (netAfterFunding.lte(0)) reasons.push(msg.loanNoMargin(fundingRate));
+  }
+  if (weak) reasons.push(msg.loanWeakRating(br.rating));
+  if (weak && input.collateral === 'none') reasons.push(msg.loanNoCollateral(cfg.lgd.none));
+  if (verdict === 'good') reasons.push(msg.loanGood(netExpected));
+  return {
+    expectedIncome, fee, expectedLoss: loss, reserve: loss, netExpected, fundingCost, netAfterFunding,
+    maxBorrowerRate: maxBorrowerRate(br, ctx), verdict, reasons, schedule,
+  };
 }
 
 /** Проводит операцию на переданном состоянии (оно уже проверено). Возвращает условия для показа. */
@@ -198,6 +280,64 @@ function execute(bank: BankState, ctx: GameContext, input: OperationInput): Exec
         },
       };
     }
+    case 'loan': {
+      const br = ctx.borrowers.find((b) => b.id === input.borrowerId)!;
+      const fundingRate = averageFundingRate(bank);
+      const deal = openLoan(bank, ctx, {
+        borrowerId: br.id, loanType: input.loanType, amount: input.amount, rate: input.rate, termDays: input.termDays,
+        collateral: input.collateral, paymentMode: input.paymentMode, rating: br.rating,
+      });
+      const flows = bank.flows.filter((f) => f.dealId === deal.id && f.status === 'scheduled').sort((a, b) => a.dueDay - b.dueDay);
+      const schedule = flows.map((f) => ({ day: f.dueDay, kind: f.kind as 'interest' | 'principal', amount: f.amount }));
+      const loan = assessLoan(bank, ctx, input, fundingRate, schedule);
+      const warnings: Warning[] = loan.verdict === 'good' ? [] : [{
+        code: loan.verdict === 'bad' ? 'loan_bad' : 'loan_risky', severity: loan.verdict === 'bad' ? 'danger' : 'warn', message: loan.reasons[0],
+      }];
+      return {
+        loan, warnings,
+        terms: {
+          amount: input.amount, rate: input.rate, termDays: input.termDays, startDay: deal.startDay, maturityDay: deal.maturityDay,
+          totalInterest: loan.expectedIncome, interestDays: flows.filter((f) => f.kind === 'interest').map((f) => f.dueDay),
+          principalDay: deal.maturityDay,
+        },
+        headline: msg.loan(loan.expectedIncome, loan.netExpected, deal.maturityDay as Day,
+          loan.fundingCost.isZero() ? null : { rate: fundingRate, net: loan.netAfterFunding }, dim),
+        profit: {
+          thisMonth: interestThisMonth(input.amount, input.rate, deal.startDay, deal.maturityDay as Day, ctx).plus(loan.fee).minus(loan.expectedLoss),
+          untilMaturity: loan.netExpected,
+        },
+      };
+    }
+    case 'bond_buy': {
+      const y = govYield(ctx, input.termDays);
+      const lot = buyBond(bank, ctx, input.face, input.termDays);
+      const gain = input.face.minus(lot.carrying);
+      return {
+        loan: null,
+        terms: {
+          amount: input.face, rate: y, termDays: input.termDays, startDay: lot.startDay, maturityDay: lot.maturityDay,
+          totalInterest: gain, interestDays: [], principalDay: lot.maturityDay,
+        },
+        headline: msg.bondBuy(input.face, lot.carrying, lot.maturityDay as Day, gain, dim),
+        profit: {
+          thisMonth: interestThisMonth(lot.carrying, y, lot.startDay, lot.maturityDay as Day, ctx),
+          untilMaturity: gain,
+        },
+      };
+    }
+    case 'bond_sell': {
+      const lot = findDeal(bank, input.lotId)!;
+      const carryBefore = lot.carrying;
+      const principalBefore = lot.principal;
+      const { proceeds } = sellBond(bank, ctx, lot, input.face);
+      const carryPart = input.face.eq(principalBefore) ? carryBefore : round2(carryBefore.times(input.face).div(principalBefore));
+      return {
+        loan: null,
+        terms: { amount: input.face, rate: null, termDays: null, startDay: ctx.day, maturityDay: null, totalInterest: ZERO, interestDays: [], principalDay: null },
+        headline: msg.bondSell(input.face, proceeds),
+        profit: { thisMonth: proceeds.minus(carryPart), untilMaturity: proceeds.minus(input.face) },
+      };
+    }
     default:
       throw new Error('Неподдерживаемая операция');
   }
@@ -226,7 +366,7 @@ function analyze(bank: BankState, ctx: GameContext, input: OperationInput): Anal
   const afterSnap = snapshot(sim, simCtx);
   const impact = normImpact(before.norms, afterSnap.norms, ctx.config);
   const blockers: Blocker[] = [];
-  const warnings: Warning[] = [];
+  const warnings: Warning[] = [...(exec.warnings ?? [])];
   for (const imp of impact) {
     if (!imp.newViolation) continue;
     const n = afterSnap.norms.find((x) => x.key === imp.key)!;

@@ -39,6 +39,33 @@ export const msg = {
     `Вы продлите ${formatSum(amount)} из депозита ещё на ${days(extra)} — до ${dayLabel(newMaturity, dim)}. `
     + `На период продления ставка ${formatPercent(rate)} годовых, дополнительные проценты составят ${formatSum(interest)}. Новых денег не поступит.`,
 
+  badRate: () => 'Ставка должна быть больше 0% и меньше 100% годовых.',
+  badLoanType: () => 'Такого вида кредита нет.',
+  unknownBorrower: () => 'Такого заёмщика нет.',
+  loanTypeNotAllowed: () => 'Этому заёмщику такой вид кредита не выдаётся.',
+  collateralNotAllowed: () => 'Такое обеспечение для этого кредита и заёмщика недоступно.',
+  rateTooHigh: (max: Decimal) => `Заёмщик не согласен платить больше ${formatPercent(max)} годовых — это рыночная ставка для него.`,
+  borrowerDemand: (left: Decimal) => `Заёмщик хочет занять ещё не больше ${formatSum(left)} (остальное уже взяли банки).`,
+  needCash: (need: Decimal, have: Decimal) => `Не хватает денег: нужно ${formatSum(need)}, на счёте ${formatSum(have)}.`,
+  noBonds: (free: Decimal) => `Столько свободных облигаций нет: свободно на ${formatSum(free)} номинала.`,
+
+  loan: (income: Decimal, net: Decimal, maturity: number, funding: { rate: Decimal; net: Decimal } | null, dim: number) =>
+    `Этот кредит принесёт банку примерно ${formatSum(income)} процентного дохода. С учётом риска ожидаемая прибыль составляет ${formatSum(net)}. `
+    + `Возврат — ${dayLabel(maturity, dim)}.`
+    + (funding ? ` А с учётом стоимости ваших денег (≈ ${formatPercent(funding.rate)} годовых) итог — ${formatSum(funding.net)}.` : ''),
+  loanLossBigger: (loss: Decimal, income: Decimal) =>
+    `Ожидаемые потери (${formatSum(loss)}) больше доходов по кредиту (${formatSum(income)}): в среднем он убыточен для банка.`,
+  loanNoMargin: (rate: Decimal) =>
+    `Кредит приносит прибыль только до вычета стоимости ваших денег (≈ ${formatPercent(rate)} годовых): с учётом неё банк почти ничего не заработает.`,
+  loanWeakRating: (rating: string) => `У заёмщика слабый рейтинг ${rating}: вероятность невозврата высока.`,
+  loanNoCollateral: (lgd: Decimal) => `Кредит без залога: при дефолте банк потеряет до ${formatPercent(lgd, 0)} суммы.`,
+  loanGood: (net: Decimal) => `Кредит выглядит выгодно: ожидаемая прибыль ${formatSum(net)}.`,
+  bondBuy: (face: Decimal, price: Decimal, maturity: number, gain: Decimal, dim: number) =>
+    `Вы купите государственные облигации номиналом ${formatSum(face)} за ${formatSum(price)}. `
+    + `${dayLabel(maturity, dim)} государство вернёт ${formatSum(face)} — доход составит ${formatSum(gain)}.`,
+  bondSell: (face: Decimal, proceeds: Decimal) =>
+    `Вы продадите облигации номиналом ${formatSum(face)} и получите ${formatSum(proceeds)}. Продажа раньше срока обходится дешевле, чем кассовый разрыв, но вы откажетесь от дохода по этим облигациям.`,
+
   normWarning: (label: string, direction: 'min' | 'max', value: Decimal | null, fine: Decimal) =>
     `Внимание! После операции норматив «${label}» будет нарушен`
     + (value ? ` (${direction === 'min' ? 'снизится' : 'вырастет'} до ${formatPercent(value, 0)})` : '')
