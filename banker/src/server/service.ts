@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import type Decimal from 'decimal.js';
+import { closeDayForGame } from '../engine/day';
+import { balanceSheet } from '../engine/ledger';
 import { applyOperation, previewOperation, type OperationPreview } from '../engine/operations';
+import { reconcile } from '../engine/reconcile';
 import { createInitialBank, defaultBorrowers } from '../engine/seed';
-import type { Blocker, GameConfig, OperationInput } from '../engine/types';
+import type { AccountCode, BankState, Blocker, GameConfig, OperationInput } from '../engine/types';
 import type { Sql } from './db';
 import { loadBank, loadGame, saveBank } from './persistence';
 
@@ -89,4 +93,144 @@ export async function commitOp(
     }
     throw e;
   }
+}
+
+
+// ---------------------------------------------------------------- управление игрой
+
+/** Действие недопустимо в текущем состоянии игры (например, закрыть день в черновике). */
+export class GameStateError extends Error {}
+/** День уже закрыт (другим запросом) или не совпадает с ожидаемым. */
+export class StaleDay extends Error {}
+/** Баланс банка не сходится — раунд закрыть нельзя, пока ошибка не исправлена. */
+export class RoundBalanceError extends Error {
+  constructor(public report: BalanceReport) {
+    super('Баланс банка не сходится: раунд закрыть нельзя');
+  }
+}
+
+export interface BalanceReport {
+  ok: boolean;
+  banks: { bankId: string; name: string; diff: Decimal; subledgerDiffs: { account: AccountCode; ledger: Decimal; deals: Decimal }[] }[];
+}
+
+async function lockedGame(tx: Sql, gameId: string) {
+  const [g] = await tx`select id, status, current_day, total_days from banker.games where id = ${gameId} for update`;
+  if (!g) throw new GameStateError('Игра не найдена');
+  return g as { id: string; status: string; current_day: number; total_days: number };
+}
+
+export async function startGame(sql: Sql, gameId: string): Promise<void> {
+  await sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const g = await lockedGame(tx, gameId);
+    if (g.status !== 'draft') throw new GameStateError('Игра уже начата');
+    const [{ n }] = await tx`select count(*)::int as n from banker.banks where game_id = ${gameId}`;
+    if (n < 1) throw new GameStateError('Добавьте хотя бы одну команду');
+    await tx`update banker.games set status = 'running', current_day = 1 where id = ${gameId}`;
+  });
+}
+
+/** Пауза для игроков: операции закрыты, администратор может закрывать дни. */
+export async function setPaused(sql: Sql, gameId: string, paused: boolean): Promise<void> {
+  await sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const g = await lockedGame(tx, gameId);
+    if (paused) {
+      if (g.status !== 'running') throw new GameStateError('Поставить на паузу можно только идущую игру');
+      await tx`update banker.games set status = 'paused' where id = ${gameId}`;
+    } else {
+      if (g.status !== 'paused' || g.current_day > g.total_days) throw new GameStateError('Игра не на паузе');
+      await tx`update banker.games set status = 'running' where id = ${gameId}`;
+    }
+  });
+}
+
+/**
+ * Закрывает текущий игровой день для всех банков одной транзакцией: эксклюзивная блокировка игры,
+ * уникальность (игра, день) и проверка ожидаемого дня гарантируют, что день проведётся ровно один раз.
+ */
+export async function closeDay(sql: Sql, gameId: string, expectedDay?: number): Promise<{ closedDay: number; results: unknown }> {
+  return sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const g = await lockedGame(tx, gameId);
+    if (g.status !== 'running' && g.status !== 'paused') throw new GameStateError('Игра не идёт');
+    if (g.current_day > g.total_days) throw new GameStateError('Все дни закрыты — осталось закрыть раунд');
+    if (expectedDay !== undefined && expectedDay !== g.current_day) throw new StaleDay(`Сейчас день ${g.current_day}, а не ${expectedDay}`);
+    const day = g.current_day;
+    try {
+      await tx`insert into banker.day_closings (game_id, day) values (${gameId}, ${day})`;
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') throw new StaleDay(`День ${day} уже закрыт`);
+      throw e;
+    }
+    const ctx = await loadGame(tx, gameId);
+    const ids = await tx`select id from banker.banks where game_id = ${gameId} order by id`;
+    const banks: BankState[] = [];
+    for (const r of ids) banks.push(await loadBank(tx, r.id as string, { lock: true }));
+    const results = closeDayForGame(banks, ctx);
+    for (const bank of banks) {
+      const res = results[bank.id];
+      const bs = balanceSheet(bank);
+      await saveBank(tx, bank);
+      await tx`insert into banker.day_snapshots (bank_id, day, data) values (${bank.id}, ${day},
+        ${tx.json(json({ day, assets: bs.assets, profit: bs.profit, result: { ...res, snapshot: undefined }, snapshot: res.snapshot }) as never)})`;
+    }
+    await tx`update banker.games set current_day = ${day + 1}, status = ${day >= g.total_days ? 'paused' : g.status} where id = ${gameId}`;
+    return { closedDay: day, results: json(results) };
+  }) as Promise<{ closedDay: number; results: unknown }>;
+}
+
+/** «Перейти к дню N»: закрывает дни по очереди (каждый — своей транзакцией), пока текущим днём не станет N. */
+export async function advanceToDay(sql: Sql, gameId: string, targetDay: number): Promise<{ closedDays: number[] }> {
+  const closed: number[] = [];
+  for (;;) {
+    const [g] = await sql`select status, current_day, total_days from banker.games where id = ${gameId}`;
+    if (!g) throw new GameStateError('Игра не найдена');
+    if (g.current_day >= targetDay || g.current_day > g.total_days) break;
+    const r = await closeDay(sql, gameId, g.current_day as number);
+    closed.push(r.closedDay);
+  }
+  return { closedDays: closed };
+}
+
+/** Проверка баланса каждого банка: «Активы = Обязательства + Капитал» и сверка сделок с проводками. */
+export async function verifyRoundBalance(sql: Sql, gameId: string): Promise<BalanceReport> {
+  const ids = await sql`select id from banker.banks where game_id = ${gameId} order by id`;
+  const banks: BalanceReport['banks'] = [];
+  for (const r of ids) {
+    const bank = await loadBank(sql, r.id as string);
+    const bs = balanceSheet(bank);
+    const rec = reconcile(bank);
+    banks.push({ bankId: bank.id, name: bank.name, diff: bs.diff, subledgerDiffs: rec.diffs });
+  }
+  return { ok: banks.every((b) => b.diff.isZero() && b.subledgerDiffs.length === 0), banks };
+}
+
+export interface RankingRow { bankId: string; name: string; netProfit: Decimal; status: string; rank: number | null }
+
+/**
+ * Закрытие раунда: все дни закрыты, баланс всех банков сходится (иначе RoundBalanceError и игра остаётся как есть).
+ * Рейтинг — по чистой прибыли; взносы акционеров в прибыль не входят; банки без лицензии — вне зачёта.
+ */
+export async function closeRound(sql: Sql, gameId: string): Promise<{ ranking: RankingRow[] }> {
+  return sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const g = await lockedGame(tx, gameId);
+    if (g.status === 'finished') throw new GameStateError('Игра уже завершена');
+    if (g.current_day <= g.total_days) throw new GameStateError('Не все дни закрыты');
+    const report = await verifyRoundBalance(tx, gameId);
+    if (!report.ok) throw new RoundBalanceError(report);
+    const rows: RankingRow[] = [];
+    for (const b of report.banks) {
+      const bank = await loadBank(tx, b.bankId);
+      rows.push({ bankId: bank.id, name: bank.name, netProfit: balanceSheet(bank).profit, status: bank.status, rank: null });
+    }
+    const byProfit = (a: RankingRow, b: RankingRow) => b.netProfit.comparedTo(a.netProfit);
+    const active = rows.filter((r) => r.status === 'active').sort(byProfit);
+    active.forEach((r, i) => { r.rank = i + 1; });
+    const out = [...active, ...rows.filter((r) => r.status !== 'active').sort(byProfit)];
+    await tx`update banker.games set status = 'finished' where id = ${gameId}`;
+    return { ranking: out };
+  }) as Promise<{ ranking: RankingRow[] }>;
 }
