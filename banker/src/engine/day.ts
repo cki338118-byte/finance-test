@@ -4,6 +4,7 @@ import { markBonds } from './assets';
 import { accrueDeal, openLiability, settleFlow } from './deals';
 import { balanceOf, balanceSheet, postEntry } from './ledger';
 import { ZERO, round2 } from './money';
+import { checkLicense, revokeLicense } from './license';
 import { computeNorms, penaltyFor, snapshot } from './norms';
 import type { BankState, CashFlow, Day, GameContext, Snapshot, Violation } from './types';
 
@@ -129,4 +130,23 @@ export function closeDayForBank(bank: BankState, ctx: GameContext): DayCloseResu
   bank.pending.bankTouched = true;
   result.snapshot = snapshot(bank, ctx);
   return result;
+}
+
+/**
+ * Закрытие дня для всех банков игры: банки по очереди (по id), затем проверка лицензий
+ * (отзыв затрагивает кредиторов, поэтому делается после того, как закрыты все банки).
+ */
+export function closeDayForGame(banks: BankState[], ctx: GameContext): Record<string, DayCloseResult> {
+  const ordered = [...banks].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const results: Record<string, DayCloseResult> = {};
+  for (const b of ordered) results[b.id] = closeDayForBank(b, ctx);
+  for (const b of ordered) {
+    if (b.status !== 'active') continue;
+    const lic = checkLicense(b, ctx);
+    if (lic.revoke) {
+      revokeLicense(banks, b, ctx, lic.reason ?? undefined);
+      results[b.id].revoked = true;
+    }
+  }
+  return results;
 }
