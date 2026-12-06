@@ -13,7 +13,7 @@ export const ACCOUNT_KIND: Record<AccountCode, Kind> = {
   LOAN_LOSS_RESERVE: 'asset', // вычитаемая статья: остаток по дебету отрицательный
   CURRENT_ACCOUNTS: 'liability', DEPOSITS_RETAIL: 'liability', DEPOSITS_CORP: 'liability',
   INTERBANK_LIAB: 'liability', BONDS_ISSUED: 'liability', REPO: 'liability', EMERGENCY: 'liability',
-  ACCRUED_PAYABLE: 'liability',
+  ACCRUED_PAYABLE: 'liability', OPEX_PAYABLE: 'liability',
   CAPITAL_PAID: 'equity', RETAINED: 'equity',
   INC_LOAN_INTEREST: 'income', INC_BOND: 'income', INC_INTERBANK: 'income', INC_FEES: 'income', FX_RESULT: 'income',
   EXP_DEPOSIT_INTEREST: 'expense', EXP_INTERBANK_INTEREST: 'expense', EXP_BOND_INTEREST: 'expense',
