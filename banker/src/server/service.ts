@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto';
+import { applyOperation, previewOperation, type OperationPreview } from '../engine/operations';
+import { createInitialBank, defaultBorrowers } from '../engine/seed';
+import type { Blocker, GameConfig, OperationInput } from '../engine/types';
+import type { Sql } from './db';
+import { loadBank, loadGame, saveBank } from './persistence';
+
+const json = <T>(v: T): unknown => JSON.parse(JSON.stringify(v));
+
+/** Создаёт игру (черновик) с каталогом заёмщиков. `config` — только изменения относительно настроек по умолчанию. */
+export async function createGame(
+  sql: Sql,
+  p: { name: string; totalDays?: number; config?: Partial<GameConfig> | Record<string, unknown>; seed?: number },
+): Promise<{ gameId: string }> {
+  const gameId = randomUUID();
+  await sql.begin(async (tx) => {
+    await tx`insert into banker.games (id, name, total_days, seed, config)
+      values (${gameId}, ${p.name}, ${p.totalDays ?? 30}, ${p.seed ?? 1}, ${tx.json(json(p.config ?? {}) as never)})`;
+    const rows = defaultBorrowers().map((b) => ({
+      game_id: gameId, id: b.id, name: b.name, sector: b.sector, rating: b.rating, demand_limit: b.demandLimit.toFixed(2),
+      collaterals: tx.json(b.collaterals), loan_types: tx.json(b.loanTypes), max_rate_base: b.maxRateBase.toFixed(8),
+    }));
+    await tx`insert into banker.borrowers ${tx(rows, 'game_id', 'id', 'name', 'sector', 'rating', 'demand_limit', 'collaterals', 'loan_types', 'max_rate_base')}`;
+  });
+  return { gameId };
+}
+
+/** Добавляет банк-команду со стартовым балансом (только пока игра в черновике). */
+export async function addBank(sql: Sql, gameId: string, p: { name: string; passwordHash: string }): Promise<{ bankId: string }> {
+  const bankId = randomUUID();
+  await sql.begin(async (tx) => {
+    const ctx = await loadGame(tx as unknown as Sql, gameId, { lock: 'update' });
+    if (ctx.status !== 'draft') throw new Error('Банки можно добавлять только до начала игры');
+    const [{ n }] = await tx`select count(*)::int as n from banker.banks where game_id = ${gameId}`;
+    await tx`insert into banker.banks (id, game_id, name, password_hash, variant) values (${bankId}, ${gameId}, ${p.name}, ${p.passwordHash}, ${n % 5})`;
+    const bank = createInitialBank(ctx, { id: bankId, name: p.name, variant: n % 5 });
+    await saveBank(tx as unknown as Sql, bank);
+  });
+  return { bankId };
+}
+
+/** Предпросмотр операции без записи в базу. */
+export async function previewOp(sql: Sql, bankId: string, input: OperationInput): Promise<OperationPreview> {
+  const bank = await loadBank(sql, bankId);
+  const ctx = await loadGame(sql, bank.gameId);
+  return previewOperation(bank, ctx, input);
+}
+
+export type CommitResult =
+  | { status: 'applied'; preview: OperationPreview }
+  | { status: 'replayed'; preview: unknown }
+  | { status: 'rejected'; blockers: Blocker[] };
+
+/**
+ * Подтверждение операции одной транзакцией: блокировка игры (общая) и банка, проверка повтора по ключу,
+ * проведение движком, запись изменений. Повтор с тем же ключом возвращает прежний результат.
+ * Отклонённая операция ничего не пишет и ключ не занимает.
+ */
+export async function commitOp(
+  sql: Sql,
+  a: { bankId: string; idempotencyKey: string; input: OperationInput; expectedHash?: string },
+): Promise<CommitResult> {
+  const [owner] = await sql`select game_id from banker.banks where id = ${a.bankId}`;
+  if (!owner) throw new Error('Банк не найден');
+  const gameId = owner.game_id as string;
+
+  const attempt = async (): Promise<CommitResult> => sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    await loadGame(tx, gameId, { lock: 'share' });           // день закрывается только когда нет проводящихся операций
+    const bank = await loadBank(tx, a.bankId, { lock: true }); // дальше состояние банка читается уже под блокировкой
+    const [prev] = await tx`select result from banker.operations where bank_id = ${a.bankId} and idempotency_key = ${a.idempotencyKey}`;
+    if (prev) return { status: 'replayed', preview: prev.result } as CommitResult;
+    const ctx = await loadGame(tx, gameId);
+    const r = applyOperation(bank, ctx, a.input, { expectedHash: a.expectedHash });
+    if (!r.ok) return { status: 'rejected', blockers: r.blockers } as CommitResult;
+    await saveBank(tx, bank);
+    await tx`insert into banker.operations (bank_id, idempotency_key, type, input, result, day)
+      values (${a.bankId}, ${a.idempotencyKey}, ${a.input.type}, ${tx.json(json(a.input) as never)}, ${tx.json(json(r.preview) as never)}, ${ctx.day})`;
+    return { status: 'applied', preview: r.preview } as CommitResult;
+  }) as Promise<CommitResult>;
+
+  try {
+    return await attempt();
+  } catch (e) {
+    // на случай гонки двух запросов с одним ключом: уникальность в базе — последний рубеж защиты
+    if ((e as { code?: string }).code === '23505') {
+      const [prev] = await sql`select result from banker.operations where bank_id = ${a.bankId} and idempotency_key = ${a.idempotencyKey}`;
+      if (prev) return { status: 'replayed', preview: prev.result };
+    }
+    throw e;
+  }
+}
