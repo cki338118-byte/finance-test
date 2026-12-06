@@ -253,6 +253,14 @@ export function settleFlow(bank: BankState, ctx: GameContext, flow: CashFlow): v
   touchDeal(bank, deal);
 }
 
+/** Сколько процентов будет начислено по сделке к концу дня `throughDay` (накопленным итогом). */
+export function projectedAccrual(deal: Deal, throughDay: Day): Decimal {
+  if (deal.status !== 'active' || throughDay < deal.startDay) return deal.accrued;
+  const last = deal.maturityDay === null ? throughDay : Math.min(throughDay, deal.maturityDay);
+  const v = cumInterest(deal, last);
+  return v.gt(deal.accrued) ? v : deal.accrued;
+}
+
 /** Заново строит график будущих платежей сделки (после изменения суммы или срока). Прошедшие дни не трогает. */
 export function rebuildFlows(bank: BankState, ctx: GameContext, deal: Deal): void {
   cancelDealFlows(bank, deal);
