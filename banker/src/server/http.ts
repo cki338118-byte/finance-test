@@ -3,7 +3,7 @@ import { readAdminToken, readSessionToken, verifyAdminSession, verifySession } f
 import type { Sql } from './db';
 import type { Parsed } from './inputs';
 import { getSecret, getSql } from './runtime';
-import { GameStateError, NotFoundError, RoundBalanceError, StaleDay } from './service';
+import { GameStateError, InputError, NotFoundError, RoundBalanceError, StaleDay } from './service';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -55,6 +55,7 @@ export function blockedResponse(blockers: Blocker[]): Response {
 export interface BankCall { req: Request; bankId: string; gameId: string; sql: Sql; /** Преподаватель смотрит этот банк только на чтение. */ viewer: boolean }
 
 function mapError(e: unknown): Response {
+  if (e instanceof InputError) return fail(400, 'bad_input', e.message);
   if (e instanceof NotFoundError) return fail(404, 'not_found', e.message);
   if (e instanceof GameStateError) return fail(409, 'game_state', e.message);
   if (e instanceof StaleDay) return fail(409, 'stale_day', e.message);

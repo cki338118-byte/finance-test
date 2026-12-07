@@ -107,13 +107,16 @@ export async function commitOp(
 export class GameStateError extends Error {}
 /** Объекта нет или он чужой (чужое от несуществующего не отличаем, чтобы не раскрывать чужие данные). */
 export class NotFoundError extends GameStateError {}
+/** Администратор прислал недопустимое значение (например, «перейти назад по времени»). */
+export class InputError extends Error {}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** День уже закрыт (другим запросом) или не совпадает с ожидаемым. */
 export class StaleDay extends Error {}
 /** Баланс банка не сходится — раунд закрыть нельзя, пока ошибка не исправлена. */
 export class RoundBalanceError extends Error {
   constructor(public report: BalanceReport) {
-    super('Баланс банка не сходится: раунд закрыть нельзя');
+    const bad = report.banks.filter((b) => !b.diff.isZero() || b.subledgerDiffs.length > 0).map((b) => `«${b.name}»`);
+    super(`Баланс банка не сходится: раунд закрыть нельзя. Проверьте банки: ${bad.join(', ')}.`);
   }
 }
 

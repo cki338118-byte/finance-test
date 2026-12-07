@@ -1,3 +1,4 @@
+import { defaultOptions, type GameOptions } from '../engine/gameOptions';
 import { bad, guard, isObj, only, type Parsed } from './inputs';
 
 /** Строгий разбор ввода администратора: лишние поля, не те типы и мусор — понятный русский отказ. */
@@ -40,5 +41,49 @@ export function parseTeamInput(json: unknown): Parsed<{ name: string }> {
     if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
     only(json, ['name']);
     return { name: teamName(json.name) };
+  });
+}
+
+const wholeDay = (v: unknown, what: string): number => {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 1000) return bad(`${what} — целое число дней от 1 до 1000.`);
+  return v;
+};
+
+export function parseCloseDay(json: unknown): Parsed<{ expectedDay: number }> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
+    only(json, ['expectedDay']);
+    return { expectedDay: wholeDay(json.expectedDay, 'День, который закрывается') };
+  });
+}
+
+export function parseAdvance(json: unknown): Parsed<{ targetDay: number }> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
+    only(json, ['targetDay']);
+    return { targetDay: wholeDay(json.targetDay, 'День, к которому нужно перейти') };
+  });
+}
+
+export function parseLessonTimer(json: unknown): Parsed<{ minutes: number | null }> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
+    only(json, ['minutes']);
+    const m = json.minutes;
+    if (m === null) return { minutes: null };
+    if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > 240) return bad('Время до конца занятия — целое число минут от 1 до 240 (или null, чтобы убрать таймер).');
+    return { minutes: m };
+  });
+}
+
+/** Изменения параметров игры: только булевы значения известных ключей, хотя бы один. */
+export function parseOptionsPatch(json: unknown): Parsed<Partial<GameOptions>> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
+    const known = Object.keys(defaultOptions());
+    only(json, known);
+    if (!Object.keys(json).length) return bad('Укажите хотя бы один параметр игры.');
+    for (const k of Object.keys(json)) if (typeof json[k] !== 'boolean') return bad(`Параметр «${k}» принимает только значения «включено» и «выключено».`);
+    return json as Partial<GameOptions>;
   });
 }
