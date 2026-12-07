@@ -135,3 +135,24 @@ export interface HistoryResponse { items: HistoryItem[] }
 
 export interface RatingRowView { rank: number | null; name: string; netProfit: Money; mine: boolean; note: string | null }
 export interface RatingResponse { rows: RatingRowView[]; myRank: number | null }
+
+// ---- операции: предпросмотр и подтверждение (то, что приходит из POST /api/bank/preview и /commit; Decimal сервер отдаёт строками) ----
+export interface BlockerView { code: string; message: string }
+export interface NormSnapshotView {
+  key: string; label: string; value: string | null; limit: string; direction: 'min' | 'max'; ok: boolean; shortfall: Money; mode: 'allow' | 'forbid'; message: string;
+}
+export interface SnapshotView { cash: Money; freeCash: Money; reserveRequired: Money; hqla: Money; monthProfit: Money; norms: NormSnapshotView[] }
+export interface LoanAssessmentView {
+  expectedIncome: Money; fee: Money; expectedLoss: Money; reserve: Money; netExpected: Money; fundingCost: Money; netAfterFunding: Money;
+  maxBorrowerRate: string; verdict: 'good' | 'risky' | 'bad'; reasons: string[];
+  schedule: { day: number; kind: 'interest' | 'principal'; amount: Money }[];
+}
+export interface PreviewView {
+  ok: boolean; blockers: BlockerView[]; warnings: AlertView[]; headline: string;
+  terms: { amount: Money; rate: string | null; termDays: number | null; startDay: number; maturityDay: number | null; totalInterest: Money; interestDays: number[]; principalDay: number | null };
+  flows: { day: number; direction: 'in' | 'out'; amount: Money; memo: string }[];
+  before: SnapshotView; after: SnapshotView;
+  normImpact: { key: string; before: string | null; after: string | null; violated: boolean; newViolation: boolean; finePerDay: Money }[];
+  profit: { thisMonth: Money; untilMaturity: Money }; loan: LoanAssessmentView | null; termsHash: string;
+}
+export interface CommitResponse { status: 'applied' | 'replayed'; preview: PreviewView }

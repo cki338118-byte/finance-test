@@ -104,6 +104,9 @@ export async function commitOp(
 
 /** Действие недопустимо в текущем состоянии игры (например, закрыть день в черновике). */
 export class GameStateError extends Error {}
+/** Объекта нет или он чужой (чужое от несуществующего не отличаем, чтобы не раскрывать чужие данные). */
+export class NotFoundError extends GameStateError {}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** День уже закрыт (другим запросом) или не совпадает с ожидаемым. */
 export class StaleDay extends Error {}
 /** Баланс банка не сходится — раунд закрыть нельзя, пока ошибка не исправлена. */
@@ -283,10 +286,11 @@ export async function placeOrder(
 
 /** Снимает свою открытую заявку. */
 export async function cancelOrder(sql: Sql, a: { bankId: string; orderId: string }): Promise<void> {
+  if (!UUID.test(a.orderId)) throw new NotFoundError('Заявка не найдена');
   await sql.begin(async (rawTx) => {
     const tx = rawTx as unknown as Sql;
     const [o] = await tx`select * from banker.market_orders where id = ${a.orderId} for update`;
-    if (!o || o.bank_id !== a.bankId) throw new GameStateError('Заявка не найдена');
+    if (!o || o.bank_id !== a.bankId) throw new NotFoundError('Заявка не найдена');
     if (o.status === 'cancelled') return;
     if (o.status === 'filled') throw new GameStateError('Заявка уже исполнена');
     await tx`update banker.market_orders set status = 'cancelled' where id = ${a.orderId}`;
@@ -301,6 +305,7 @@ export async function takeOrder(
   sql: Sql,
   a: { bankId: string; orderId: string; amount: Decimal; idempotencyKey: string },
 ): Promise<{ status: 'applied' | 'replayed' } | { blockers: Blocker[] }> {
+  if (!UUID.test(a.orderId)) return { blockers: [{ code: 'order_not_found', message: 'Такой заявки нет.' }] };
   const gameId = await gameOf(sql, a.bankId);
   return sql.begin(async (rawTx) => {
     const tx = rawTx as unknown as Sql;

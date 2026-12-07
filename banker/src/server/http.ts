@@ -1,7 +1,9 @@
+import type { Blocker } from '../engine/types';
 import { readSessionToken, verifySession } from './auth';
 import type { Sql } from './db';
+import type { Parsed } from './inputs';
 import { getSecret, getSql } from './runtime';
-import { GameStateError, RoundBalanceError, StaleDay } from './service';
+import { GameStateError, NotFoundError, RoundBalanceError, StaleDay } from './service';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -31,9 +33,29 @@ export async function readJson(req: Request, maxBytes = 10_000): Promise<{ ok: t
   }
 }
 
+/** Читает и проверяет тело запроса: мусор — 400 с понятным текстом, большое — 413. */
+export async function parsedBody<T>(req: Request, parse: (json: unknown) => Parsed<T>): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
+  const raw = await readJson(req);
+  if (!raw.ok) return raw;
+  const parsed = parse(raw.value);
+  return parsed.ok ? parsed : { ok: false, response: fail(400, 'bad_input', parsed.message) };
+}
+
+/**
+ * Отказ движка → ответ: «условия изменились» — 409, «заявки нет» — 404, остальное — 422.
+ * В error попадает первая причина, а все причины приходят в blockers.
+ */
+export function blockedResponse(blockers: Blocker[]): Response {
+  const first = blockers[0] ?? { code: 'rejected', message: 'Операцию провести нельзя.' };
+  const status = blockers.some((b) => b.code === 'terms_changed') ? 409 : first.code === 'order_not_found' ? 404 : 422;
+  const lead = status === 409 ? blockers.find((b) => b.code === 'terms_changed')! : first;
+  return fail(status, lead.code, lead.message, { blockers });
+}
+
 export interface BankCall { req: Request; bankId: string; gameId: string; sql: Sql }
 
 function mapError(e: unknown): Response {
+  if (e instanceof NotFoundError) return fail(404, 'not_found', e.message);
   if (e instanceof GameStateError) return fail(409, 'game_state', e.message);
   if (e instanceof StaleDay) return fail(409, 'stale_day', e.message);
   if (e instanceof RoundBalanceError) return fail(409, 'balance_mismatch', e.message);
