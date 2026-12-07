@@ -148,8 +148,8 @@ function show(def: SettingDef, raw: Raw): string {
 
 const fmtBound = (n: number) => comma(String(n));
 
-/** Разбирает введённое значение: Decimal/число/режим либо текст ошибки. */
-function parse(def: SettingDef, input: string): { ok: true; raw: Raw; shown: Decimal | string } | { ok: false; message: string } {
+/** Разбирает введённое значение: Decimal/число/режим либо текст ошибки. Используется и для профилей заёмщиков. */
+export function parseSettingValue(def: SettingDef, input: string): { ok: true; raw: Raw; shown: Decimal | string } | { ok: false; message: string } {
   const text = typeof input === 'string' ? input.trim() : '';
   if (def.unit === 'mode') {
     return text === 'allow' || text === 'forbid'
@@ -207,7 +207,7 @@ export function applySettings(
   for (const path of Object.keys(changes)) {
     const def = BY_PATH.get(path);
     if (!def) { errors.push({ path, message: 'Такого параметра нет.' }); continue; }
-    const r = parse(def, changes[path]);
+    const r = parseSettingValue(def, changes[path]);
     if (!r.ok) { errors.push({ path, message: r.message }); continue; }
     parsed.push({ def, raw: r.raw });
   }

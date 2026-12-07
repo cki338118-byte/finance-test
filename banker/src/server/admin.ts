@@ -1,5 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import type { AdminGameRow } from '../lib/admin-types';
+import type { AdminGameRow, SettingsLogRow, SettingsPage } from '../lib/admin-types';
+import { defaultConfig } from '../engine/config';
+import { applySettings, configDiff, describeSettings, type AppliedChange, type SettingError } from '../engine/settings';
+import { D } from '../engine/money';
+import type { BorrowerPatch } from './admin-inputs';
+import { loadGame } from './persistence';
 import { hashPassword } from './auth';
 import type { Sql } from './db';
 import { defaultOptions, mergeOptions, type GameOptions } from '../engine/gameOptions';
@@ -139,4 +144,77 @@ export async function setGameOptions(sql: Sql, gameId: string, patch: unknown): 
     await tx`update banker.games set options = ${tx.json(next as never)} where id = ${gameId}`;
     return next;
   }) as Promise<GameOptions>;
+}
+
+// ---------------------------------------------------------------- настройки и профили заёмщиков
+
+const trimNum = (s: string) => s.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+const demandText = (sum: { div(n: number): { toFixed(): string } }) => trimNum(sum.div(1e9).toFixed()).replace('.', ',');
+const rateText = (fraction: { times(n: number): { toFixed(): string } }) => trimNum(fraction.times(100).toFixed()).replace('.', ',');
+
+/** Всё для страницы настроек: каталог со значениями, заёмщики, параметры игры, курс и журнал изменений. */
+export async function getSettings(sql: Sql, gameId: string): Promise<SettingsPage> {
+  await assertGame(sql, gameId);
+  const ctx = await loadGame(sql, gameId);
+  const logRows = await sql`select id::int as id, day, changes, created_at from banker.settings_log where game_id = ${gameId} order by id desc limit 100`;
+  const log: SettingsLogRow[] = logRows.map((r) => ({
+    id: r.id as number, day: r.day as number, author: String((r.changes as { author?: string }).author ?? 'admin'),
+    items: ((r.changes as { items?: AppliedChange[] }).items ?? []), createdAt: new Date(r.created_at as string).toISOString(),
+  }));
+  return {
+    settings: describeSettings(ctx.config),
+    borrowers: ctx.borrowers.map((b) => ({
+      id: b.id, name: b.name, sector: b.sector, rating: b.rating, demandLimit: demandText(b.demandLimit), maxRatePercent: rateText(b.maxRateBase),
+    })),
+    options: ctx.options, fxRate: ctx.fxRate.toString(), log,
+  };
+}
+
+/**
+ * Применяет пакет изменений настроек «всё или ничего»: блокировка игры, проверка, запись различия с настройками по
+ * умолчанию и строка журнала (день, автор, было → стало). Действует на новые операции; открытые сделки не меняются.
+ */
+export async function updateSettings(
+  sql: Sql, gameId: string, changes: Record<string, string>, author: string,
+): Promise<{ applied: AppliedChange[] } | { errors: SettingError[] }> {
+  await assertGame(sql, gameId);
+  return sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const ctx = await loadGame(tx, gameId, { lock: 'update' });
+    if (ctx.status === 'finished') throw new GameStateError('Игра завершена: настройки менять нельзя.');
+    const r = applySettings(ctx.config, changes);
+    if (!r.ok) return { errors: r.errors };
+    if (r.applied.length === 0) return { applied: [] };
+    await tx`update banker.games set config = ${tx.json(configDiff(defaultConfig(), r.config) as never)} where id = ${gameId}`;
+    await tx`insert into banker.settings_log (game_id, day, changes) values (${gameId}, ${ctx.day}, ${tx.json({ author, items: r.applied } as never)})`;
+    return { applied: r.applied };
+  }) as Promise<{ applied: AppliedChange[] } | { errors: SettingError[] }>;
+}
+
+/** Меняет профиль заёмщика (рейтинг, спрос, максимальную ставку); каждое изменённое поле — в журнале одной записью. */
+export async function updateBorrower(sql: Sql, gameId: string, borrowerId: string, patch: BorrowerPatch, author: string): Promise<void> {
+  await assertGame(sql, gameId);
+  await sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const [g] = await tx`select status, current_day from banker.games where id = ${gameId} for update`;
+    if (g.status === 'finished') throw new GameStateError('Игра завершена: настройки менять нельзя.');
+    const [b] = await tx`select name, rating, demand_limit::text as demand, max_rate_base::text as rate from banker.borrowers where game_id = ${gameId} and id = ${borrowerId} for update`;
+    if (!b) throw new NotFoundError('Заёмщик не найден.');
+    const name = b.name as string;
+    const items: AppliedChange[] = [];
+    if (patch.rating !== undefined && patch.rating !== b.rating) {
+      items.push({ path: `borrower.${borrowerId}.rating`, label: `«${name}»: рейтинг`, from: b.rating as string, to: patch.rating });
+    }
+    if (patch.demandLimit !== undefined && !patch.demandLimit.eq(b.demand as string)) {
+      items.push({ path: `borrower.${borrowerId}.demandLimit`, label: `«${name}»: спрос, млрд`, from: demandText(D(b.demand as string)), to: demandText(patch.demandLimit) });
+    }
+    if (patch.maxRateBase !== undefined && !patch.maxRateBase.eq(b.rate as string)) {
+      items.push({ path: `borrower.${borrowerId}.maxRate`, label: `«${name}»: максимальная ставка, %`, from: rateText(D(b.rate as string)), to: rateText(patch.maxRateBase) });
+    }
+    if (!items.length) return;
+    await tx`update banker.borrowers set rating = ${patch.rating ?? (b.rating as string)},
+      demand_limit = ${(patch.demandLimit ?? D(b.demand as string)).toFixed(2)}, max_rate_base = ${(patch.maxRateBase ?? D(b.rate as string)).toFixed(8)}
+      where game_id = ${gameId} and id = ${borrowerId}`;
+    await tx`insert into banker.settings_log (game_id, day, changes) values (${gameId}, ${g.current_day}, ${tx.json({ author, items } as never)})`;
+  });
 }
