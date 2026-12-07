@@ -24,6 +24,16 @@ const gameRow = (r: Record<string, unknown>): AdminGameRow => ({
   createdAt: new Date(r.created_at as string).toISOString(),
 });
 
+/** Одна игра (null — нет такой). */
+export async function getGameRow(sql: Sql, gameId: string): Promise<AdminGameRow | null> {
+  if (!isUuid(gameId)) return null;
+  const rows = await sql`
+    select g.id, g.name, g.status, g.current_day, g.total_days, g.lesson_end, g.created_at,
+           (select count(*)::int from banker.banks b where b.game_id = g.id) as teams
+    from banker.games g where g.id = ${gameId}`;
+  return rows.length ? gameRow(rows[0]) : null;
+}
+
 /** Все игры, свежие сверху. */
 export async function listGames(sql: Sql): Promise<AdminGameRow[]> {
   const rows = await sql`
