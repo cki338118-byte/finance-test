@@ -25,7 +25,7 @@ export interface PreviewFlow {
  * Предпросмотр обновляется сам (с паузой 300 мс после последнего изменения); на одно осознанное действие —
  * один ключ идемпотентности, поэтому повторное нажатие и повтор после обрыва связи не создают вторую операцию.
  */
-export function usePreview(input: Record<string, unknown> | null, opts: { onDone?: () => void } = {}): PreviewFlow {
+export function usePreview(input: Record<string, unknown> | null, opts: { onDone?: (result: { headline: string; replayed: boolean }) => void } = {}): PreviewFlow {
   const [preview, setPreview] = useState<PreviewView | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,9 +76,10 @@ export function usePreview(input: Record<string, unknown> | null, opts: { onDone
         method: 'POST', body: { input: JSON.parse(serialized), idempotencyKey: key, expectedHash: preview.termsHash },
       });
       keyRef.current = null;
-      setDone({ headline: r.preview.headline, replayed: r.status === 'replayed' });
+      const result = { headline: r.preview.headline, replayed: r.status === 'replayed' };
+      setDone(result);
       setPreview(null);
-      onDone.current?.();
+      onDone.current?.(result);
     } catch (e) {
       const f = e as ApiFailure;
       if (f.code === 'terms_changed') {

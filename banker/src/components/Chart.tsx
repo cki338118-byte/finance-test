@@ -22,6 +22,7 @@ export function Chart({ points, daysInMonth = 30 }: { points: { day: number; clo
   return (
     <div className="chart">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} preserveAspectRatio="xMidYMid meet">
+        {lo < 0 && <rect x={padL} y={y(0)} width={W - padL - padR} height={H - padB - y(0)} className="chart-negzone" />}
         <line x1={padL} x2={W - padR} y1={y(0)} y2={y(0)} className="chart-zero" />
         <path d={path} className="chart-line" fill="none" />
         {points.map((p, i) => (
@@ -32,7 +33,7 @@ export function Chart({ points, daysInMonth = 30 }: { points: { day: number; clo
         <text x={padL} y={H - 10} className="chart-axis">{dayLabel(first.day, daysInMonth)}</text>
         <text x={W - padR} y={H - 10} textAnchor="end" className="chart-axis">{dayLabel(last.day, daysInMonth)}</text>
       </svg>
-      <div className="muted small">Красные кружки — дни, когда денег на счёте не хватает.</div>
+      <div className="muted small">Красная зона и красные кружки — дни, когда денег на счёте не хватает.</div>
     </div>
   );
 }

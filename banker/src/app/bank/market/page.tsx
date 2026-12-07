@@ -38,6 +38,20 @@ function OrderForm({ data, onPlaced }: { data: MarketResponse; onPlaced: (text: 
 
   useEffect(() => { keyRef.current = null; }, [side, amount, ratePct, term]);
 
+  // готовая заявка из календаря: /bank/market?side=request&amount=80&rate=17&term=6 (сумма в млрд, ставка в процентах)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const s = q.get('side');
+    if (s !== 'offer' && s !== 'request') return;
+    setSide(s);
+    const a = q.get('amount');
+    const r = q.get('rate');
+    const t = Number(q.get('term'));
+    if (a && /^\d{1,12}(\.\d{1,3})?$/.test(a)) setAmount(a.replace('.', ','));
+    if (r && /^\d{1,2}(\.\d{1,4})?$/.test(r)) setRatePct(r.replace('.', ','));
+    if (Number.isInteger(t) && t >= 1 && t <= 30) setTerm(t);
+  }, []);
+
   async function submit() {
     if (inflight.current) return;
     const sumValue = billionsToSum(amount);
