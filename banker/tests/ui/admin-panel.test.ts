@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { updateSettings } from '../../src/server/admin';
+import { setGameOptions, updateSettings } from '../../src/server/admin';
 import { hashPassword } from '../../src/server/auth';
 import { addBank, closeDay, createGame, startGame, triggerEvent } from '../../src/server/service';
 import { TEST_DATABASE_URL } from '../db/setup';
@@ -395,6 +395,8 @@ maybe('панель игры преподавателя', () => {
 
   test('все дни пройдены: «Закрыть раунд» с подтверждением, итоговый рейтинг по прибыли, игра «Завершена»', async () => {
     const { gameId, ids } = await seed('Финал', ['Альфа', 'Бета', 'Гамма'], { start: true, totalDays: 5 });
+    // автопроверки регулятора случайны (зависят от идентификаторов банков): без них порядок в рейтинге определяет только штраф Гаммы
+    await setGameOptions(app.sql, gameId, { autoInspection: false });
     await updateSettings(app.sql, gameId, { 'norms.car.limit': '90' }, 'admin');
     await triggerEvent(app.sql, gameId, { type: 'inspection', bankIds: [ids['Гамма']] }); // штраф: Гамма — последняя
     for (let d = 1; d <= 5; d++) await closeDay(app.sql, gameId);
