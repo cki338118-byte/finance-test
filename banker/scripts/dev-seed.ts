@@ -6,16 +6,13 @@
  *
  * Остальные параметры: APP_URL (адрес сайта для подсказки, по умолчанию http://localhost:3000).
  */
-import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { generatePassword } from '../src/server/admin';
 import { hashPassword } from '../src/server/auth';
 import { createSql } from '../src/server/db';
 import { addBank, createGame, startGame } from '../src/server/service';
 
 const TEAMS = ['Альфа', 'Бета', 'Гамма', 'Дельта'];
-const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // без похожих букв и цифр: l, i, o, 0, 1
-
-const password = (): string => Array.from(randomBytes(6), (b) => ALPHABET[b % ALPHABET.length]).join('');
 
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL;
@@ -32,7 +29,7 @@ async function main(): Promise<void> {
     const { gameId } = await createGame(sql, { name: 'Демо', totalDays: 30, seed: Math.floor(Math.random() * 1_000_000) + 1 });
     const rows: [string, string][] = [];
     for (const team of TEAMS) {
-      const pw = password();
+      const pw = generatePassword();
       await addBank(sql, gameId, { name: team, passwordHash: hashPassword(pw) });
       rows.push([team, pw]);
     }

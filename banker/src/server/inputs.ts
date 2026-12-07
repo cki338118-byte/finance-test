@@ -11,17 +11,17 @@ export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
 const fail = <T>(message: string): Parsed<T> => ({ ok: false, message });
 const good = <T>(value: T): Parsed<T> => ({ ok: true, value });
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export type Obj = Record<string, unknown>;
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const KEY = /^[A-Za-z0-9_-]{8,100}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
 class Bad extends Error {}
-const bad = (m: string): never => { throw new Bad(m); };
+export const bad = (m: string): never => { throw new Bad(m); };
 
-function only(o: Obj, allowed: string[]): void {
+export function only(o: Obj, allowed: string[]): void {
   for (const k of Object.keys(o)) if (!allowed.includes(k)) bad(`Лишнее или неизвестное поле «${k}».`);
 }
 function id(o: Obj, k: string): string {
@@ -59,7 +59,7 @@ const key = (o: Obj, k = 'idempotencyKey'): string => {
   return v;
 };
 
-function guard<T>(f: () => T): Parsed<T> {
+export function guard<T>(f: () => T): Parsed<T> {
   try {
     return good(f());
   } catch (e) {
