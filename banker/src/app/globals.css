@@ -232,3 +232,22 @@ a.what-to-do { font-weight: 700; margin-left: 6px; }
 .instrument p { margin: 0 0 6px; }
 .instrument .btn { align-self: flex-start; }
 .instrument.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+/* ---- выдача кредитов ---- */
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.borrowers { gap: 8px; }
+.borrower {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-weight: 400;
+}
+.borrower.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.borrower input { margin-top: 6px; width: 20px; height: 20px; flex: none; }
+.borrower-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.choice { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-bottom: 8px; }
+.choice input { margin-top: 5px; width: 20px; height: 20px; flex: none; }
+.choice .hint { display: block; color: var(--muted); font-size: 0.9rem; }
+details.norm-impact { background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 12px; }
+details.norm-impact summary { cursor: pointer; font-weight: 600; }
+details.norm-impact ul { margin: 8px 0 0; padding-left: 20px; }
+.alert .flows { margin: 6px 0; }

@@ -53,6 +53,19 @@ export function PreviewCard({ preview, onConfirm, onCancel, busy = false, confir
             </div>
           ))}
           <Warnings items={preview.warnings} />
+          {preview.normImpact.length > 0 && (
+            <details className="norm-impact">
+              <summary>Как изменятся нормативы</summary>
+              <ul>
+                {preview.normImpact.map((n) => (
+                  <li key={n.key}>
+                    <span aria-hidden="true">{n.violated ? '✕ ' : '✓ '}</span>
+                    {n.violated ? `${labelOf(n.key)}: будет нарушен, штраф — ${sum(n.finePerDay)} в день.` : `${labelOf(n.key)}: выполняется.`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {preview.flows.length > 0 && (
             <div>
               <h4 className="plain">Платежи по этой операции</h4>
