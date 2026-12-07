@@ -4,7 +4,7 @@ import { createDemoGame } from '@/server/demo';
 import { json, parsedBody, withAdmin } from '@/server/http';
 
 export const dynamic = 'force-dynamic';
-/** Сценарий занимает несколько секунд; запас — на медленную базу. */
+/** Сценарий занимает ~3 с рядом с базой и ~30 с на хостинге (измерено на Vercel + Supabase); запас — на медленную базу. */
 export const maxDuration = 120;
 
 /**

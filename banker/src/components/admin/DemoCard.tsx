@@ -7,7 +7,7 @@ import { adminErrorText } from './errors';
 
 /**
  * «Создать демо-игру»: пять банков с разными стратегиями сами проигрывают 11 дней, чтобы сразу было что смотреть.
- * Создание занимает несколько секунд, поэтому на это время кнопка заблокирована (двойной щелчок — одна игра).
+ * Создание занимает от нескольких секунд до полминуты (на хостинге каждый запрос к базе идёт по сети), поэтому на это время кнопка заблокирована (двойной щелчок — одна игра).
  */
 export function DemoCard({ onCreated }: { onCreated: (demo: CreatedDemoResponse) => void }) {
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ export function DemoCard({ onCreated }: { onCreated: (demo: CreatedDemoResponse)
         Игра останется на 12-м дне — её можно продолжить с панели или войти в любой банк и посмотреть, как он выглядит для игрока.
       </p>
       {error && <div className="alert danger" role="alert"><span aria-hidden="true">✕ </span>{error}</div>}
-      {busy && <p className="muted" role="status">Создаём демо-игру… это займёт несколько секунд.</p>}
+      {busy && <p className="muted" role="status">Создаём демо-игру… это может занять до минуты: не закрывайте страницу.</p>}
       <div><button type="button" className="btn" disabled={busy} onClick={create}>Создать демо-игру</button></div>
     </section>
   );
