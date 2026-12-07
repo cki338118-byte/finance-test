@@ -165,3 +165,21 @@ export function parseCancelInput(json: unknown): Parsed<{ orderId: string }> {
     return { orderId: id(json, 'orderId') };
   });
 }
+
+const frac = (d: Decimal): string => d.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') || '0';
+
+/** Обратное преобразование: операция движка → JSON в формате входа API (чтобы экран мог отправить готовый вариант решения как есть). */
+export function serializeOperationInput(i: OperationInput): Record<string, unknown> {
+  switch (i.type) {
+    case 'raise':
+      return { type: 'raise', instrument: i.instrument, amount: i.amount.toFixed(2), ...(i.termDays !== undefined ? { termDays: i.termDays } : {}), ...(i.fx ? { fx: true } : {}) };
+    case 'repo': return { type: 'repo', amount: i.amount.toFixed(2), termDays: i.termDays };
+    case 'capital': return { type: 'capital', amount: i.amount.toFixed(2) };
+    case 'loan':
+      return { type: 'loan', loanType: i.loanType, borrowerId: i.borrowerId, amount: i.amount.toFixed(2), rate: frac(i.rate), termDays: i.termDays, collateral: i.collateral, paymentMode: i.paymentMode };
+    case 'bond_buy': return { type: 'bond_buy', termDays: i.termDays, face: i.face.toFixed(2) };
+    case 'bond_sell': return { type: 'bond_sell', lotId: i.lotId, face: i.face.toFixed(2) };
+    case 'extend_deposit': return { type: 'extend_deposit', dealId: i.dealId, extraDays: i.extraDays, amount: i.amount.toFixed(2) };
+    case 'accept_offer': return { type: 'accept_offer', offerId: i.offerId };
+  }
+}

@@ -1,19 +1,26 @@
 import type Decimal from 'decimal.js';
 import { dayLabel, formatPercent, formatSum, plural } from '../lib/format';
 import type {
-  InstrumentsResponse, InstrumentView, LoanOptionsResponse, MarketOrderView, MarketResponse, OfferView, OverviewResponse,
+  CalendarDay, CalendarResponse, EarningsResponse, FinanceResponse, GapOptionView, GapView, HistoryResponse,
+  InstrumentsResponse, InstrumentView, LoanOptionsResponse, MarketOrderView, MarketResponse, NormView, OfferView, OverviewResponse,
+  RatingResponse, RiskView, RisksResponse, UpcomingView,
 } from '../lib/api-types';
 import { encumberedOf, freeBondFace, freeBondValue, govYield, maxBorrowerRate } from '../engine/assets';
-import { forecastCash, gapMessage } from '../engine/calendar';
+import { calendarView, forecastCash, gapMessage } from '../engine/calendar';
 import { dashboard } from '../engine/dashboard';
+import { KIND_RU, unpaidInterest } from '../engine/deals';
 import { interestForDays } from '../engine/interest';
 import { balanceOf } from '../engine/ledger';
 import type { MarketOrder } from '../engine/market';
 import { D, ZERO, round2 } from '../engine/money';
+import { computeNorms, NORM_LABELS, penaltyFor, requiredReserves } from '../engine/norms';
 import { averageFundingRate, capitalInjectionLeft } from '../engine/operations';
-import { solveAllGaps } from '../engine/options';
+import { solveAllGaps, solveGap, type GapOption } from '../engine/options';
+import { earningsReport } from '../engine/pnl';
 import { fundingQuote } from '../engine/pricing';
-import type { BankState, GameContext } from '../engine/types';
+import { assessRisks } from '../engine/risks';
+import type { BankState, Day, GameContext, NormKey } from '../engine/types';
+import { serializeOperationInput } from './inputs';
 
 /** Представления для экранов игрока: чистые функции над состоянием банка и игры, без обращения к базе. */
 
@@ -214,4 +221,245 @@ export function buildMarket(orders: BoardOrder[], bank: BankState, ctx: GameCont
     mine: open.filter((o) => o.bankId === bank.id).map((o) => orderView(o, true, ctx)),
     best, minLot: m(ctx.config.limits.minLot), cash: m(balanceOf(bank, 'CASH')),
   };
+}
+
+// ---------------------------------------------------------------- календарь денег
+
+export type CalendarMode = 'day' | 'week' | 'month' | 'game';
+
+const sign = (direction: 'in' | 'out') => (direction === 'in' ? '+' : '−');
+
+function gapOptionExplain(o: GapOption, label: string): string {
+  if (!o.available) return o.unavailableReason ?? 'Этот вариант сейчас недоступен.';
+  const days_ = days(o.termDays);
+  switch (o.kind) {
+    case 'interbank':
+      return `Провести ${label}: взять в долг ${formatSum(o.amount)} на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых. `
+        + `${o.approximate ? 'Ставка ориентировочная — точную покажет межбанковский рынок. ' : ''}Проценты обойдутся примерно в ${formatSum(o.cost)}.`;
+    case 'repo':
+      return `Провести ${label}: получить ${formatSum(o.amount)} на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых под залог облигаций. Проценты — ${formatSum(o.cost)}.`;
+    case 'sell_bonds':
+      return `Провести ${label}: продать облигации, чтобы получить ${formatSum(o.amount)}. Потеря на продаже и недополученный доход по облигациям — около ${formatSum(o.cost)}.`;
+    case 'extend_deposit':
+      return `Провести ${label}, когда депозит должен вернуться: договориться о продлении ${formatSum(o.amount)} ещё на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых. `
+        + `Деньги платить не придётся, дополнительные проценты — ${formatSum(o.cost)}.`;
+    case 'cut_lending':
+      return `Не выдавайте новые кредиты до ${label}: оставшиеся деньги закроют нехватку. Упущенный доход — около ${formatSum(o.cost)}. Это совет, а не кнопка.`;
+  }
+}
+
+function gapOptionView(o: GapOption, ctx: GameContext): GapOptionView {
+  const executeLabel = dayLabel(o.executeOnDay, ctx.config.daysInMonth);
+  return {
+    kind: o.kind, title: o.title, available: o.available, unavailableReason: o.unavailableReason,
+    cost: m(o.cost), rate: o.rate ? r(o.rate) : null, termDays: o.termDays, approximate: o.approximate,
+    executable: o.executable, cheapest: o.cheapest, profitAfter: m(o.profitAfter),
+    executeOnDay: o.executeOnDay, executeLabel,
+    input: o.input ? serializeOperationInput(o.input) : null,
+    marketRequest: o.marketRequest ? { amount: m(o.marketRequest.amount), termDays: o.marketRequest.termDays, rate: r(o.marketRequest.rate) } : undefined,
+    explain: gapOptionExplain(o, executeLabel),
+  };
+}
+
+/**
+ * Календарь денег: день, неделя, месяц или весь остаток игры; остаток на конец каждого дня и строки платежей.
+ * Разрывы ищутся по всему календарю, независимо от выбранного окна, и сразу приходят с вариантами решения.
+ */
+export function buildCalendar(bank: BankState, ctx: GameContext, mode: CalendarMode, anchor?: Day): CalendarResponse {
+  const dim = ctx.config.daysInMonth;
+  const a = Math.max(anchor ?? ctx.day, ctx.day);
+  const view = calendarView(bank, ctx, mode, a);
+  const days_: CalendarDay[] = view.days.map((d) => ({
+    day: d.day, dayLabel: dayLabel(d.day, dim), opening: m(d.opening), closing: m(d.closing), net: m(d.net), belowReserve: d.belowReserve,
+    lines: [...d.inflows, ...d.outflows].map((f) => ({
+      direction: f.direction, amount: m(f.amount), memo: f.memo, text: `${sign(f.direction)}${formatSum(f.amount)} — ${f.memo}`,
+    })),
+  }));
+  const gaps: GapView[] = view.gaps.map((gap) => {
+    const sol = solveGap(bank, ctx, gap, { interbankBestRate: null });
+    return {
+      startDay: gap.startDay, endDay: gap.endDay, message: gapMessage(gap, ctx), maxShortfall: m(gap.maxShortfall),
+      need: m(sol.need), repayDay: sol.repayDay, borrowDays: sol.borrowDays,
+      options: sol.options.map((o) => gapOptionView(o, ctx)),
+    };
+  });
+  return {
+    mode, anchor: a, today: ctx.day, totalDays: ctx.totalDays,
+    days: days_, series: days_.map((d) => ({ day: d.day, closing: d.closing })), gaps,
+  };
+}
+
+// ---------------------------------------------------------------- риски
+
+const LEVEL_WORD = { low: 'низкий', medium: 'средний', high: 'высокий' } as const;
+
+/** Куда ведёт способ решения: ключ действия из движка → экран игрока (null — переходить некуда). */
+const ACTION_HREF: Record<string, string | null> = {
+  market: '/bank/market', repo: '/bank/raise', sell_bonds: '/bank/lend', calendar: '/bank/calendar',
+  lend: '/bank/lend', raise: '/bank/raise', raise_capital: '/bank/raise', none: null,
+};
+
+export function buildRisks(bank: BankState, ctx: GameContext): RisksResponse {
+  return {
+    risks: assessRisks(bank, ctx).map((x): RiskView => ({
+      key: x.key, title: x.title, level: x.level, levelWord: LEVEL_WORD[x.level], damage: m(x.damage),
+      damagePct: x.damagePctOfCapital ? r(x.damagePctOfCapital) : null, cause: x.cause,
+      solutions: x.solutions.map((s) => ({ label: s.label, href: ACTION_HREF[s.action] ?? null })),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------- сколько я зарабатываю
+
+/** Годовые показатели (ROA, ROE, NIM) по одному-двум дням были бы бессмысленны — показываем с третьего закрытого дня. */
+const MIN_CLOSED_DAYS_FOR_RATIOS = 3;
+
+const TRAFFIC_WORD = { green: 'Банк зарабатывает, всё в порядке', yellow: 'Есть на что обратить внимание', red: 'Банк работает в убыток' } as const;
+
+export function buildEarnings(bank: BankState, ctx: GameContext): EarningsResponse {
+  const e = earningsReport(bank, ctx);
+  const enoughData = bank.lastClosedDay >= MIN_CLOSED_DAYS_FOR_RATIOS;
+  const line = (x: (typeof e.income)[number]) => ({ key: x.key, label: x.label, received: m(x.received), accruedUnpaid: m(x.accruedUnpaid), expected: m(x.expected) });
+  const ratio = (v: Decimal | null) => (enoughData && v ? r(v) : null);
+  const word = e.todayProfit.gte(0) ? 'заработал' : 'потерял';
+  return {
+    income: e.income.map(line), expenses: e.expenses.map(line),
+    grossInterestProfit: m(e.grossInterestProfit), netInterestProfit: m(e.netInterestProfit), netProfit: m(e.netProfit),
+    monthProfit: m(e.monthProfit), todayProfit: m(e.todayProfit),
+    roa: ratio(e.roa), roe: ratio(e.roe), nim: ratio(e.nim), enoughData,
+    traffic: e.traffic, trafficWord: TRAFFIC_WORD[e.traffic],
+    todayText: `За сегодня банк ${word} ${formatSum(e.todayProfit.abs())}.`,
+  };
+}
+
+// ---------------------------------------------------------------- финансы и риски: сводка
+
+const NORM_NULL_REASON: Record<NormKey, string> = {
+  reserve: 'обязательств, под которые нужен резерв, пока нет', car: 'кредитов и других рисковых активов пока нет',
+  lcr: 'в ближайшие 30 дней нет выплат', nsfr: 'активов пока нет', hqla: 'активов пока нет', large_exposure: 'кредитов пока нет',
+};
+
+const capFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function normViews(bank: BankState, ctx: GameContext): NormView[] {
+  return computeNorms(bank, ctx).map((n) => {
+    const limitText = formatPercent(n.limit);
+    const need = n.direction === 'min' ? `нужно не меньше ${limitText}` : `допустимо не больше ${limitText}`;
+    const valueText = n.value === null
+      ? `Сейчас не считается: ${NORM_NULL_REASON[n.key]}; ${need}.`
+      : `Сейчас ${formatPercent(n.value)}, ${need}.`;
+    const tight = n.value !== null && (n.direction === 'min' ? n.value.lt(n.limit.times('1.1')) : n.value.gt(n.limit.times('0.9')));
+    return {
+      key: n.key, label: n.label, help: n.key, status: !n.ok ? 'red' : tight ? 'yellow' : 'green', ok: n.ok, valueText,
+      shortfall: m(n.shortfall), finePerDay: m(penaltyFor(n, ctx.config)), mode: n.mode, message: n.message,
+    };
+  });
+}
+
+export function buildFinance(bank: BankState, ctx: GameContext): FinanceResponse {
+  const cfg = ctx.config;
+  const dim = cfg.daysInMonth;
+  const cash = balanceOf(bank, 'CASH');
+  const required = requiredReserves(bank, ctx);
+  const active = bank.deals.filter((d) => d.status === 'active');
+
+  const obligations = active.filter((d) => d.side === 'liability').map((d) => {
+    const term = d.maturityDay === null ? null : d.maturityDay - d.startDay + 1;
+    const when = d.interestMode === 'interest_day' ? `${cfg.interestDay}-го числа каждого месяца` : 'в день возврата';
+    return {
+      id: d.id,
+      title: capFirst(KIND_RU[d.kind].name) + (d.fxUsd ? ', валютный' : '') + (term ? ` на ${days(term)}` : ''),
+      amount: m(d.principal), rate: r(d.rate), fx: d.fxUsd !== null, startDay: d.startDay,
+      maturityLabel: d.maturityDay === null ? 'без срока' : dayLabel(d.maturityDay, dim),
+      interestText: `${formatPercent(d.rate)} годовых, проценты платятся ${when}`,
+      accruedUnpaid: m(unpaidInterest(d)),
+    };
+  });
+
+  const loans = active.filter((d) => d.kind === 'loan').map((d) => {
+    const rating = (d.meta.rating as string) ?? 'B';
+    const provision = (d.meta.provision as Decimal | undefined) ?? ZERO;
+    return {
+      id: d.id, borrowerName: ctx.borrowers.find((b) => b.id === d.counterpartyId)?.name ?? 'Заёмщик',
+      rating, ratingWord: RATING_WORD[rating] ?? '', amount: m(d.principal), rate: r(d.rate),
+      maturityLabel: dayLabel(d.maturityDay as number, dim), reserve: m(provision),
+      collateralLabel: COLLATERAL_LABELS[(d.meta.collateral as string) ?? 'none']?.label ?? 'Без залога',
+    };
+  });
+
+  const payments: UpcomingView[] = forecastCash(bank, ctx, ctx.day, ctx.day + dim - 1)
+    .flatMap((x) => [...x.inflows, ...x.outflows])
+    .slice(0, 40)
+    .map((f) => ({ day: f.dueDay, dayLabel: dayLabel(f.dueDay, dim), direction: f.direction, amount: m(f.amount), memo: f.memo }));
+
+  // штрафы: нарушения нормативов и проверки хранятся с причиной; штраф за кассовый разрыв — только в проводках
+  const label = (key: string) => NORM_LABELS[key as NormKey] ?? key;
+  const fines = [
+    ...bank.violations.filter((v) => v.fine.gt(0)).map((v) => ({
+      day: v.day, dayLabel: dayLabel(v.day, dim), label: label(v.norm), fine: m(v.fine), reason: v.reason,
+    })),
+    ...bank.entries.filter((e) => e.kind === 'fine_emergency').map((e) => ({
+      day: e.day, dayLabel: dayLabel(e.day, dim), label: 'Кассовый разрыв',
+      fine: m(e.lines.filter((l) => l.account === 'EXP_FINES').reduce((x, l) => x.plus(l.amount), ZERO)),
+      reason: 'Денег не хватило на плановые платежи, банк получил аварийный кредит регулятора.',
+    })),
+  ].sort((x, y) => y.day - x.day);
+
+  return {
+    cash: m(cash), freeCash: m(cash.minus(required)), reserveRequired: m(required),
+    obligations, loans, payments, norms: normViews(bank, ctx), fines, totalFines: m(balanceOf(bank, 'EXP_FINES')),
+  };
+}
+
+
+// ---------------------------------------------------------------- история
+
+type HistoryCategory = 'raise' | 'loan' | 'bond' | 'capital' | 'payment' | 'fine' | 'event';
+
+/** Какие проводки показываем игроку и как они называются. Начисления, переоценки и резервы — технические, их в истории нет. */
+const HISTORY_KINDS: Record<string, HistoryCategory> = {
+  open_deposit_retail: 'raise', open_deposit_corp: 'raise', open_current_account: 'raise', open_interbank_borrow: 'raise',
+  open_bond_issue: 'raise', open_repo: 'raise', open_emergency: 'event',
+  open_loan: 'loan', loan_prepay: 'loan', loan_default: 'event',
+  buy_bond: 'bond', sell_bond: 'bond', bond_maturity: 'payment',
+  capital_injection: 'capital',
+  repay_principal: 'payment', receive_principal: 'payment',
+  fine_norm: 'fine', fine_emergency: 'fine', fine_inspection: 'fine',
+  mass_withdrawal: 'event', license_revoked: 'event', interbank_loss: 'event',
+};
+
+/** Что делал игрок и что с ним происходило, по-человечески и новое сверху. Стартовые сделки банка не показываются. */
+export function buildHistory(bank: BankState, ctx: GameContext, limit = 50): HistoryResponse {
+  const dim = ctx.config.daysInMonth;
+  const items: HistoryResponse['items'] = [];
+  for (let i = bank.entries.length - 1; i >= 0 && items.length < limit; i--) {
+    const e = bank.entries[i];
+    const kind = HISTORY_KINDS[e.kind];
+    if (!kind) continue;
+    const deal = e.dealId ? bank.deals.find((d) => d.id === e.dealId) : undefined;
+    if (deal?.meta.opening) continue;
+    const cash = e.lines.filter((l) => l.account === 'CASH').reduce((x, l) => x.plus(l.amount), ZERO);
+    const title = e.kind === 'open_loan'
+      ? `Выдан кредит: ${ctx.borrowers.find((b) => b.id === deal?.counterpartyId)?.name ?? 'заёмщику'}`
+      : e.memo;
+    items.push({ day: e.day, dayLabel: dayLabel(e.day, dim), kind, title, cash: cash.isZero() ? null : m(cash) });
+  }
+  return { items };
+}
+
+// ---------------------------------------------------------------- рейтинг
+
+export interface RatingInput { bankId: string; name: string; netProfit: Decimal; status: 'active' | 'revoked' }
+
+/** Таблица мест по чистой прибыли; банки без лицензии — внизу и вне зачёта. Чужие идентификаторы наружу не отдаются. */
+export function buildRating(rows: RatingInput[], myBankId: string): RatingResponse {
+  const byProfit = (a: RatingInput, b: RatingInput) => b.netProfit.comparedTo(a.netProfit) || a.name.localeCompare(b.name, 'ru');
+  const active = rows.filter((x) => x.status === 'active').sort(byProfit);
+  const out = rows.filter((x) => x.status !== 'active').sort(byProfit);
+  const view = (x: RatingInput, rank: number | null) => ({
+    rank, name: x.name, netProfit: m(x.netProfit), mine: x.bankId === myBankId,
+    note: rank === null ? 'вне зачёта: лицензия отозвана' : null,
+  });
+  const result = [...active.map((x, i) => view(x, i + 1)), ...out.map((x) => view(x, null))];
+  return { rows: result, myRank: result.find((x) => x.mine)?.rank ?? null };
 }

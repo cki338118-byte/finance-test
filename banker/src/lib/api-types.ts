@@ -81,3 +81,57 @@ export interface MarketResponse {
   best: { termDays: number; bestOffer: string | null; bestRequest: string | null }[];
   minLot: Money; cash: Money;
 }
+
+export interface CalendarLine { direction: 'in' | 'out'; amount: Money; memo: string; text: string }
+export interface CalendarDay { day: number; dayLabel: string; opening: Money; closing: Money; net: Money; belowReserve: boolean; lines: CalendarLine[] }
+export interface GapOptionView {
+  kind: 'interbank' | 'repo' | 'sell_bonds' | 'extend_deposit' | 'cut_lending'; title: string; available: boolean; unavailableReason?: string;
+  cost: Money; rate: string | null; termDays: number; approximate: boolean; executable: boolean; cheapest: boolean; profitAfter: Money;
+  executeOnDay: number; executeLabel: string;
+  /** Готовая операция в формате входа API (null — вариант не проводится кнопкой). */
+  input: Record<string, unknown> | null;
+  marketRequest?: { amount: Money; termDays: number; rate: string };
+  explain: string;
+}
+export interface GapView {
+  startDay: number; endDay: number; message: string; maxShortfall: Money; need: Money; repayDay: number | null; borrowDays: number;
+  options: GapOptionView[];
+}
+export interface CalendarResponse {
+  mode: 'day' | 'week' | 'month' | 'game'; anchor: number; today: number; totalDays: number;
+  days: CalendarDay[]; series: { day: number; closing: Money }[]; gaps: GapView[];
+}
+
+export interface RiskView {
+  key: 'liquidity' | 'credit' | 'interest' | 'fx' | 'concentration'; title: string; level: 'low' | 'medium' | 'high'; levelWord: string;
+  damage: Money; damagePct: string | null; cause: string; solutions: { label: string; href: string | null }[];
+}
+export interface RisksResponse { risks: RiskView[] }
+
+export interface EarningLineView { key: string; label: string; received: Money; accruedUnpaid: Money; expected: Money }
+export interface EarningsResponse {
+  income: EarningLineView[]; expenses: EarningLineView[];
+  grossInterestProfit: Money; netInterestProfit: Money; netProfit: Money; monthProfit: Money; todayProfit: Money;
+  roa: string | null; roe: string | null; nim: string | null; enoughData: boolean;
+  traffic: Level; trafficWord: string; todayText: string;
+}
+
+export interface NormView {
+  key: string; label: string; help: string; status: Level; ok: boolean; valueText: string; shortfall: Money; finePerDay: Money;
+  mode: 'allow' | 'forbid'; message: string;
+}
+export interface FinanceResponse {
+  cash: Money; freeCash: Money; reserveRequired: Money;
+  obligations: { id: string; title: string; amount: Money; rate: string; fx: boolean; startDay: number; maturityLabel: string; interestText: string; accruedUnpaid: Money }[];
+  loans: { id: string; borrowerName: string; rating: string; ratingWord: string; amount: Money; rate: string; maturityLabel: string; reserve: Money; collateralLabel: string }[];
+  payments: UpcomingView[];
+  norms: NormView[];
+  fines: { day: number; dayLabel: string; label: string; fine: Money; reason: string }[];
+  totalFines: Money;
+}
+
+export interface HistoryItem { day: number; dayLabel: string; kind: string; title: string; cash: Money | null }
+export interface HistoryResponse { items: HistoryItem[] }
+
+export interface RatingRowView { rank: number | null; name: string; netProfit: Money; mine: boolean; note: string | null }
+export interface RatingResponse { rows: RatingRowView[]; myRank: number | null }

@@ -15,7 +15,7 @@ const NORM_CONFIG_KEY = {
   reserve: 'reserve', car: 'car', lcr: 'lcr', nsfr: 'nsfr', hqla: 'hqla', large_exposure: 'largeExposure',
 } as const;
 
-const LABELS: Record<NormKey, string> = {
+export const NORM_LABELS: Record<NormKey, string> = {
   reserve: 'Обязательные резервы',
   car: 'Достаточность капитала',
   lcr: 'Деньги для выплат на 30 дней (LCR)',
@@ -88,7 +88,7 @@ export function computeNorms(bank: BankState, ctx: GameContext): NormResult[] {
     const c = cfg.norms[NORM_CONFIG_KEY[key]];
     const ok = !forceBad && shortfall.isZero();
     return {
-      key, label: LABELS[key], value, limit: c.limit, direction, ok, shortfall: ok ? ZERO : shortfall, mode: c.mode,
+      key, label: NORM_LABELS[key], value, limit: c.limit, direction, ok, shortfall: ok ? ZERO : shortfall, mode: c.mode,
       message: ok ? 'Норматив выполняется.' : violatedText,
     };
   };
