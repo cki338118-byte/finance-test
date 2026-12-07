@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Decimal from 'decimal.js';
 import { closeDayForGame } from '../engine/day';
 import { applyEvent, type GameEvent } from '../engine/events';
+import { pickRandomDefaults } from '../engine/randomDefaults';
 import { balanceSheet } from '../engine/ledger';
 import { acceptOrder, reliability, validateOrder, type MarketOrder } from '../engine/market';
 import { D } from '../engine/money';
@@ -9,7 +10,7 @@ import { applyOperation, previewOperation, type OperationPreview } from '../engi
 import { formatPercent, formatSum } from '../lib/format';
 import { reconcile } from '../engine/reconcile';
 import { createInitialBank, defaultBorrowers } from '../engine/seed';
-import type { AccountCode, BankState, Blocker, GameConfig, NewsItem, OperationInput } from '../engine/types';
+import type { AccountCode, BankState, Blocker, GameConfig, GameContext, NewsItem, OperationInput } from '../engine/types';
 import type { Sql } from './db';
 import { loadBank, loadGame, saveBank } from './persistence';
 
@@ -171,10 +172,17 @@ export async function closeDay(sql: Sql, gameId: string, expectedDay?: number): 
       if ((e as { code?: string }).code === '23505') throw new StaleDay(`День ${day} уже закрыт`);
       throw e;
     }
-    const ctx = await loadGame(tx, gameId);
+    let ctx = await loadGame(tx, gameId);
     const ids = await tx`select id from banker.banks where game_id = ${gameId} order by id`;
     const banks: BankState[] = [];
     for (const r of ids) banks.push(await loadBank(tx, r.id as string, { lock: true }));
+    if (ctx.options.randomDefaults) {
+      // случайные дефолты заёмщиков (параметр игры): каждый заёмщик может упасть только один раз за игру
+      const fallen = new Set((await tx`select params->>'borrowerId' as id from banker.events where game_id = ${gameId} and type = 'borrower_default'`).map((r) => r.id as string));
+      for (const borrowerId of pickRandomDefaults(ctx, day, fallen)) {
+        ({ ctx } = await applyEventAndSave(tx, gameId, ctx, banks, { type: 'borrower_default', borrowerId }, { auto: true }));
+      }
+    }
     const results = closeDayForGame(banks, ctx);
     for (const bank of banks) {
       const res = results[bank.id];
@@ -353,6 +361,28 @@ export async function listOrders(sql: Sql, gameId: string): Promise<(MarketOrder
 
 // ---------------------------------------------------------------- события и новости
 
+/**
+ * Применяет событие к уже загруженным (и заблокированным) банкам и записывает всё в базе: банки, рынок, курс, заёмщиков,
+ * запись о событии. Возвращает обновлённый контекст игры. `auto` — событие вызвано самой игрой (случайный дефолт).
+ */
+async function applyEventAndSave(
+  tx: Sql, gameId: string, ctx: GameContext, banks: BankState[], ev: GameEvent, opts: { auto?: boolean } = {},
+): Promise<{ news: NewsItem[]; ctx: GameContext }> {
+  const { news, ctx: next } = applyEvent(banks, ctx, ev);
+  for (const bank of banks) await saveBank(tx, bank);
+  await tx`update banker.games set fx_rate = ${next.fxRate.toFixed(4)},
+    market = ${tx.json({ baseShift: next.market.baseShift.toString(), crisis: next.market.crisis, depositCapacityFactor: next.market.depositCapacityFactor.toString() })}
+    where id = ${gameId}`;
+  for (const [i, b] of next.borrowers.entries()) {
+    const old = ctx.borrowers[i];
+    if (old.rating === b.rating && old.demandLimit.eq(b.demandLimit) && old.maxRateBase.eq(b.maxRateBase)) continue;
+    await tx`update banker.borrowers set rating = ${b.rating}, demand_limit = ${b.demandLimit.toFixed(2)}, max_rate_base = ${b.maxRateBase.toFixed(8)}
+      where game_id = ${gameId} and id = ${b.id}`;
+  }
+  await tx`insert into banker.events (game_id, day, type, params) values (${gameId}, ${ctx.day}, ${ev.type}, ${tx.json(json({ ...ev, ...(opts.auto ? { auto: true } : {}) }) as never)})`;
+  return { news, ctx: next };
+}
+
 /** Применяет событие администратора ко всем банкам игры, сохраняет изменения рынка, курса и заёмщиков. */
 export async function triggerEvent(sql: Sql, gameId: string, ev: GameEvent): Promise<{ newsCount: number }> {
   return sql.begin(async (rawTx) => {
@@ -362,18 +392,7 @@ export async function triggerEvent(sql: Sql, gameId: string, ev: GameEvent): Pro
     const ids = await tx`select id from banker.banks where game_id = ${gameId} order by id`;
     const banks: BankState[] = [];
     for (const r of ids) banks.push(await loadBank(tx, r.id as string, { lock: true }));
-    const { news, ctx: next } = applyEvent(banks, ctx, ev);
-    for (const bank of banks) await saveBank(tx, bank);
-    await tx`update banker.games set fx_rate = ${next.fxRate.toFixed(4)},
-      market = ${tx.json({ baseShift: next.market.baseShift.toString(), crisis: next.market.crisis, depositCapacityFactor: next.market.depositCapacityFactor.toString() })}
-      where id = ${gameId}`;
-    for (const [i, b] of next.borrowers.entries()) {
-      const old = ctx.borrowers[i];
-      if (old.rating === b.rating && old.demandLimit.eq(b.demandLimit) && old.maxRateBase.eq(b.maxRateBase)) continue;
-      await tx`update banker.borrowers set rating = ${b.rating}, demand_limit = ${b.demandLimit.toFixed(2)}, max_rate_base = ${b.maxRateBase.toFixed(8)}
-        where game_id = ${gameId} and id = ${b.id}`;
-    }
-    await tx`insert into banker.events (game_id, day, type, params) values (${gameId}, ${ctx.day}, ${ev.type}, ${tx.json(json(ev) as never)})`;
+    const { news } = await applyEventAndSave(tx, gameId, ctx, banks, ev);
     return { newsCount: news.length };
   }) as Promise<{ newsCount: number }>;
 }
