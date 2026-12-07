@@ -5,17 +5,30 @@
   "type": "module",
   "description": "Банкир — симулятор коммерческого банка (движок, база, API)",
   "scripts": {
-    "test": "vitest run --exclude 'tests/db/**'",
-    "test:db": "vitest run tests/db",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run --exclude 'tests/db/**' --exclude 'tests/ui/**' --exclude 'tests/api/**'",
+    "test:db": "vitest run tests/db tests/api",
+    "typecheck": "tsc --noEmit",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test:ui": "next build && vitest run tests/ui"
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
-    "postgres": "^3.4.5"
+    "jose": "^6.3.0",
+    "next": "^16.5.0",
+    "postgres": "^3.4.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^5.7.0",
     "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.9"
   }
 }

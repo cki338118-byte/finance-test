@@ -9,6 +9,14 @@ export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? '';
 
 const SCHEMA_FILE = join(__dirname, '..', '..', 'db', 'schema.sql');
 const databases = new WeakMap<Sql, string>();
+const urls = new WeakMap<Sql, string>();
+
+/** Строка подключения к временной базе, созданной freshDb(). */
+export function urlOf(sql: Sql): string {
+  const u = urls.get(sql);
+  if (!u) throw new Error('База создана не через freshDb()');
+  return u;
+}
 
 const quiet = { onnotice: () => {}, prepare: false } as const;
 
@@ -33,6 +41,7 @@ export async function freshDb(): Promise<Sql> {
   const sql = postgres(url.toString(), { ...quiet, max: 10 });
   await sql.unsafe(readFileSync(SCHEMA_FILE, 'utf8'));
   databases.set(sql, name);
+  urls.set(sql, url.toString());
   return sql;
 }
 
