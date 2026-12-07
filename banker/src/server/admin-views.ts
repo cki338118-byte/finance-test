@@ -5,7 +5,7 @@ import { computeNorms } from '../engine/norms';
 import type { BankState, Day, GameContext } from '../engine/types';
 import { D } from '../engine/money';
 import { dayLabel, formatPercent, formatSum, plural } from '../lib/format';
-import type { AdminBankRow, TrafficLevel } from '../lib/admin-types';
+import type { AdminBankRow, JournalGroup, TrafficLevel } from '../lib/admin-types';
 import { m } from './views';
 
 /**
@@ -98,3 +98,56 @@ export function describeEvent(type: string, params: Record<string, unknown> | nu
       return { title: 'Событие', description: 'Событие неизвестного вида' };
   }
 }
+
+// ---------------------------------------------------------------- журнал операций
+
+type KindGroup = Exclude<JournalGroup, 'all'>;
+
+/** Русское название и группа каждого вида проводки. Новый вид проводки в движке обязан появиться здесь (это проверяет тест). */
+export const JOURNAL_KINDS: Record<string, { label: string; group: KindGroup }> = {
+  // операции игроков
+  open_deposit_retail: { label: 'Привлечён депозит населения', group: 'player' },
+  open_deposit_corp: { label: 'Привлечён депозит предприятий', group: 'player' },
+  open_current_account: { label: 'Привлечены средства на текущие счета', group: 'player' },
+  open_interbank_borrow: { label: 'Взят межбанковский кредит', group: 'player' },
+  open_interbank_lend: { label: 'Выдан межбанковский заём', group: 'player' },
+  open_bond_issue: { label: 'Выпущены облигации банка', group: 'player' },
+  open_repo: { label: 'Заключено РЕПО', group: 'player' },
+  open_loan: { label: 'Выдан кредит', group: 'player' },
+  loan_prepay: { label: 'Досрочное погашение кредита', group: 'player' },
+  buy_bond: { label: 'Куплены облигации', group: 'player' },
+  sell_bond: { label: 'Продажа облигаций', group: 'player' },
+  capital_injection: { label: 'Взнос акционеров в капитал', group: 'player' },
+  // платежи по календарю
+  repay_principal: { label: 'Возврат основного долга банком', group: 'payments' },
+  receive_principal: { label: 'Получен возврат основного долга', group: 'payments' },
+  bond_maturity: { label: 'Погашение облигаций', group: 'payments' },
+  pay_interest: { label: 'Платёж процентов', group: 'payments' },
+  // штрафы
+  fine_norm: { label: 'Штраф за нарушение норматива', group: 'fines' },
+  fine_emergency: { label: 'Штраф за кассовый разрыв', group: 'fines' },
+  fine_inspection: { label: 'Штраф по итогам проверки', group: 'fines' },
+  // служебные: начисления, переоценки, резервы, расходы, события
+  accrual: { label: 'Начисление процентов', group: 'system' },
+  interest_writeoff: { label: 'Списание начисленных процентов', group: 'system' },
+  interbank_writeoff: { label: 'Списание межбанковского займа', group: 'system' },
+  loan_default: { label: 'Дефолт заёмщика', group: 'system' },
+  loan_fee: { label: 'Комиссия за выдачу кредита', group: 'system' },
+  loan_provision: { label: 'Резерв под ожидаемые потери', group: 'system' },
+  provision_release: { label: 'Возврат резерва по кредиту', group: 'system' },
+  provision_crisis: { label: 'Дополнительный резерв из-за кризиса', group: 'system' },
+  mark_bond: { label: 'Переоценка облигаций', group: 'system' },
+  fx_revaluation: { label: 'Валютная переоценка', group: 'system' },
+  opex_accrual: { label: 'Начисление расходов на содержание банка', group: 'system' },
+  opex_payment: { label: 'Оплата расходов на содержание банка', group: 'system' },
+  mass_withdrawal: { label: 'Массовое снятие вкладов', group: 'system' },
+  open_emergency: { label: 'Аварийный кредит регулятора', group: 'system' },
+  setup_capital: { label: 'Уставный капитал', group: 'system' },
+  setup_close: { label: 'Открывающие остатки', group: 'system' },
+};
+
+export const kindLabel = (kind: string): string => JOURNAL_KINDS[kind]?.label ?? 'Служебная операция';
+/** Группа вида проводки; незнакомый вид считается служебным. */
+export const groupOfKind = (kind: string): KindGroup => JOURNAL_KINDS[kind]?.group ?? 'system';
+/** Виды проводок группы (для «служебных» — все остальные, поэтому вызывающий берёт «не из других групп»). */
+export const kindsOfGroup = (group: Exclude<KindGroup, 'system'>): string[] => Object.keys(JOURNAL_KINDS).filter((k) => JOURNAL_KINDS[k].group === group);

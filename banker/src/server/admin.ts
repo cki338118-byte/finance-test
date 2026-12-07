@@ -1,10 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import type { AdminEventRow, AdminGameRow, SettingsLogRow, SettingsPage } from '../lib/admin-types';
+import type { AdminEventRow, AdminGameRow, JournalFilter, JournalPage, SettingsLogRow, SettingsPage } from '../lib/admin-types';
 import { defaultConfig } from '../engine/config';
 import { applySettings, configDiff, describeSettings, type AppliedChange, type SettingError } from '../engine/settings';
 import { D } from '../engine/money';
 import type { BorrowerPatch, EventKnown } from './admin-inputs';
-import { describeEvent } from './admin-views';
+import { describeEvent, kindLabel, kindsOfGroup } from './admin-views';
 import { loadGame } from './persistence';
 import { hashPassword } from './auth';
 import type { Sql } from './db';
@@ -251,4 +251,53 @@ export async function listEvents(sql: Sql, gameId: string): Promise<AdminEventRo
       auto: params.auto === true, createdAt: new Date(r.created_at as string).toISOString(),
     };
   });
+}
+
+// ---------------------------------------------------------------- журнал операций
+
+const FOLD_FROM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ';
+const FOLD_TO = FOLD_FROM.toLowerCase();
+
+/**
+ * Журнал проводок всех банков игры (новые сверху, страницы по курсору `before` = номер последней показанной записи).
+ * Поиск по описанию не зависит от языка базы: строчные и прописные буквы сводятся таблицей, а не функцией `lower`.
+ */
+export async function queryJournal(sql: Sql, gameId: string, f: JournalFilter): Promise<JournalPage> {
+  await assertGame(sql, gameId);
+  if (f.bankId) {
+    const own = await sql`select 1 from banker.banks where id = ${f.bankId} and game_id = ${gameId}`;
+    if (!own.length) throw new InputError('Этот банк не участвует в игре: выберите банк из списка.');
+  }
+  const limit = f.limit ?? 100;
+  const group = f.group ?? 'all';
+  const listed = group === 'player' || group === 'payments' || group === 'fines' ? kindsOfGroup(group) : null;
+  const others = group === 'system' ? [...kindsOfGroup('player'), ...kindsOfGroup('payments'), ...kindsOfGroup('fines')] : null;
+  const needle = f.text ? f.text.toLowerCase() : null;
+  const rows = await sql`
+    select e.seq::text as seq, e.day, e.bank_id, b.name as bank_name, e.kind, e.memo,
+           coalesce(sum(l.amount) filter (where l.account = 'CASH'), 0)::text as cash,
+           coalesce(sum(l.amount) filter (where l.amount > 0), 0)::text as amount
+    from banker.entries e
+    join banker.banks b on b.id = e.bank_id
+    left join banker.entry_lines l on l.entry_id = e.id
+    where b.game_id = ${gameId}
+      ${f.bankId ? sql`and e.bank_id = ${f.bankId}` : sql``}
+      ${listed ? sql`and e.kind = any(${listed as string[]})` : sql``}
+      ${others ? sql`and not (e.kind = any(${others as string[]}))` : sql``}
+      ${f.fromDay !== undefined ? sql`and e.day >= ${f.fromDay}` : sql``}
+      ${f.toDay !== undefined ? sql`and e.day <= ${f.toDay}` : sql``}
+      ${f.before !== undefined ? sql`and e.seq < ${f.before}` : sql``}
+      ${needle ? sql`and position(${needle} in translate(e.memo, ${FOLD_FROM}, ${FOLD_TO})) > 0` : sql``}
+    group by e.seq, e.day, e.bank_id, b.name, e.kind, e.memo
+    order by e.seq desc
+    limit ${limit + 1}`;
+  const page = rows.slice(0, limit).map((r) => {
+    const cash = D(r.cash as string);
+    return {
+      seq: Number(r.seq), day: r.day as number, bankId: r.bank_id as string, bankName: r.bank_name as string,
+      kind: r.kind as string, kindLabel: kindLabel(r.kind as string), memo: r.memo as string,
+      cash: cash.isZero() ? null : cash.toFixed(2), amount: D(r.amount as string).toFixed(2),
+    };
+  });
+  return { rows: page, nextBefore: rows.length > limit ? page[page.length - 1].seq : null };
 }

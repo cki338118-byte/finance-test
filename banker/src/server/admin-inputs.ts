@@ -2,6 +2,7 @@ import type Decimal from 'decimal.js';
 import type { GameEvent } from '../engine/events';
 import { defaultOptions, type GameOptions } from '../engine/gameOptions';
 import { D } from '../engine/money';
+import type { JournalFilter, JournalGroup } from '../lib/admin-types';
 import { parseSettingValue, type SettingDef } from '../engine/settings';
 import type { Rating } from '../engine/types';
 import { bad, guard, isObj, only, type Parsed } from './inputs';
@@ -241,5 +242,51 @@ export function parseEventInput(json: unknown, known: EventKnown): Parsed<GameEv
       default:
         return bad('Неизвестный вид события.');
     }
+  });
+}
+
+// ---------------------------------------------------------------- журнал операций
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOURNAL_PARAMS = ['bankId', 'group', 'fromDay', 'toDay', 'text', 'before', 'limit'];
+const GROUPS: JournalGroup[] = ['all', 'player', 'payments', 'fines', 'system'];
+
+/** Параметры адреса журнала → фильтр. Неизвестные и повторяющиеся параметры, мусор вместо чисел — понятный отказ. */
+export function parseJournalQuery(q: URLSearchParams): Parsed<JournalFilter> {
+  return guard(() => {
+    for (const key of new Set(q.keys())) {
+      if (!JOURNAL_PARAMS.includes(key)) return bad(`Неизвестный параметр «${key}».`);
+      if (q.getAll(key).length > 1) return bad(`Параметр «${key}» указан несколько раз.`);
+    }
+    const out: JournalFilter = {};
+    const num = (key: string, what: string, min: number, max: number): number | undefined => {
+      const raw = q.get(key);
+      if (raw === null) return undefined;
+      if (!/^\d{1,9}$/.test(raw) || Number(raw) < min || Number(raw) > max) return bad(`${what} — целое число от ${min} до ${max}.`);
+      return Number(raw);
+    };
+    const bankId = q.get('bankId');
+    if (bankId !== null) {
+      if (!UUID_RE.test(bankId)) return bad('Банк указан неверно: выберите банк из списка.');
+      out.bankId = bankId;
+    }
+    const group = q.get('group');
+    if (group !== null) {
+      if (!GROUPS.includes(group as JournalGroup)) return bad('Группа записей — одна из: все, операции игроков, платежи, штрафы, служебные.');
+      out.group = group as JournalGroup;
+    }
+    out.fromDay = num('fromDay', 'День «с»', 1, 9999);
+    out.toDay = num('toDay', 'День «по»', 1, 9999);
+    if (out.fromDay !== undefined && out.toDay !== undefined && out.fromDay > out.toDay) return bad('День «с» не может быть позже дня «по».');
+    const text = q.get('text');
+    if (text !== null) {
+      if (text.length > 60) return bad('Поиск — не больше 60 знаков.');
+      if (NAME_RE.test(text)) return bad('В поиске есть недопустимые символы.');
+      if (text.trim()) out.text = text.trim();
+    }
+    out.before = num('before', 'Курсор «before»', 1, 999_999_999);
+    out.limit = num('limit', 'Число записей на странице', 1, 200);
+    for (const k of Object.keys(out) as (keyof JournalFilter)[]) if (out[k] === undefined) delete out[k];
+    return out;
   });
 }

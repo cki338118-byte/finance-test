@@ -44,4 +44,19 @@ export interface CreatedGameResponse { gameId: string; teams: TeamPassword[] }
 export interface AdminEventRow { id: string; day: number; type: string; title: string; description: string; auto: boolean; createdAt: string }
 export interface AdminEventsResponse { events: AdminEventRow[] }
 
+export type JournalGroup = 'all' | 'player' | 'payments' | 'fines' | 'system';
+export const JOURNAL_GROUPS: { key: JournalGroup; label: string }[] = [
+  { key: 'all', label: 'Все' }, { key: 'player', label: 'Операции игроков' }, { key: 'payments', label: 'Платежи' },
+  { key: 'fines', label: 'Штрафы' }, { key: 'system', label: 'Служебные' },
+];
+
+/** Фильтр журнала. `before` — курсор: показать записи с номером меньше этого; `limit` — 1–200 (по умолчанию 100). */
+export interface JournalFilter { bankId?: string; group?: JournalGroup; fromDay?: number; toDay?: number; text?: string; before?: number; limit?: number }
+
+/** Строка журнала. `cash` — как изменились деньги банка (null — не менялись); `amount` — сумма проводки по дебету. */
+export interface JournalRow {
+  seq: number; day: number; bankId: string; bankName: string; kind: string; kindLabel: string; memo: string; cash: string | null; amount: string;
+}
+export interface JournalPage { rows: JournalRow[]; nextBefore: number | null }
+
 export type { AppliedChange, GameOptions, SettingView };
