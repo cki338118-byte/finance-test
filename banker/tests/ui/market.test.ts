@@ -28,17 +28,28 @@ maybe('межбанковский рынок', () => {
   const cash = async (page: Page) => D((await api(page, '/api/bank/overview')).kpis.find((k: { key: string }) => k.key === 'total_cash').value);
   const deals = async (bankId: string, kind: string) => (await app.sql`select count(*)::int as n from banker.deals where bank_id = ${bankId} and kind = ${kind}`)[0].n as number;
 
-  /** Размещает заявку через форму и возвращает её номер. */
+  /** Размещает заявку через форму и возвращает её номер из ответа сервера (текст уведомления ждать нельзя: он живёт 5 секунд и мог остаться от прошлого действия). */
   async function place(page: Page, o: { side: 'offer' | 'request'; amount: string; rate: string; term: number }): Promise<string> {
-    const before = new Set((await api(page, '/api/market')).mine.map((x: { id: string }) => x.id));
     await page.locator(`#order-form input[name="side"][value="${o.side}"]`).check();
     await page.fill('#order-form [data-field="amount"] input', o.amount);
     await page.fill('#order-form input[name="rate"]', o.rate);
     await page.fill('#order-form [data-field="term"] input[type="number"]', String(o.term));
-    await page.getByRole('button', { name: 'Разместить заявку' }).click();
-    await page.waitForSelector('text=Заявка размещена');
-    const mine = (await api(page, '/api/market')).mine as { id: string }[];
-    return mine.find((x) => !before.has(x.id))!.id;
+    const [resp] = await Promise.all([
+      page.waitForResponse((r: { url(): string; request(): { method(): string } }) => r.url().includes('/api/market/place') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Разместить заявку' }).click(),
+    ]);
+    expect(resp.status()).toBe(200);
+    return JSON.parse(await resp.text()).orderId as string;
+  }
+
+  /** Нажимает «Принять» и ждёт ответ сервера на принятие. */
+  async function accept(page: Page, card: Page, how: 'click' | 'dblclick' = 'click'): Promise<void> {
+    const button = card.getByRole('button', { name: 'Принять' });
+    const [resp] = await Promise.all([
+      page.waitForResponse((r: { url(): string; request(): { method(): string } }) => r.url().includes('/api/market/take') && r.request().method() === 'POST'),
+      how === 'click' ? button.click() : button.dblclick(),
+    ]);
+    expect(resp.status()).toBe(200);
   }
 
   beforeAll(async () => {
@@ -82,8 +93,7 @@ maybe('межбанковский рынок', () => {
     const card = beta.locator(`[data-order="${id}"]`);
     await card.waitFor({ timeout: 7000 });
     const [a0, b0] = [await cash(alpha), await cash(beta)];
-    await card.getByRole('button', { name: 'Принять' }).click();
-    await beta.waitForSelector('text=Заявка принята');
+    await accept(beta, card);
     expect((await cash(alpha)).minus(a0).toFixed(2)).toBe(BN(-10).toFixed(2));
     expect((await cash(beta)).minus(b0).toFixed(2)).toBe(BN(10).toFixed(2));
     const day5 = async (page: Page) => (await api(page, '/api/bank/calendar?mode=week&anchor=1')).days.find((d: { day: number }) => d.day === 5).lines.map((l: { memo: string }) => l.memo).join('|');
@@ -98,8 +108,7 @@ maybe('межбанковский рынок', () => {
     const card = beta.locator(`[data-order="${id}"]`);
     await card.waitFor({ timeout: 7000 });
     await card.locator('input[inputmode="decimal"]').fill('4');
-    await card.getByRole('button', { name: 'Принять' }).click();
-    await beta.waitForSelector('text=Заявка принята');
+    await accept(beta, card);
     await beta.waitForFunction((oid: string) => /осталось 6 млрд сумов/.test(document.querySelector(`[data-order="${oid}"]`)?.textContent ?? ''), id, { timeout: 7000 });
     const left = (await listOrders(app.sql, gameId)).find((o) => o.id === id)!;
     expect(left.remaining.toFixed(2)).toBe(BN(6).toFixed(2));
@@ -113,8 +122,7 @@ maybe('межбанковский рынок', () => {
     expect(text).toContain('Просит в долг');
     expect(text).toContain('Вы дадите в долг 5 млрд сумов на 3 дня под 17% годовых');
     const [a0, b0] = [await cash(alpha), await cash(beta)];
-    await card.getByRole('button', { name: 'Принять' }).click();
-    await alpha.waitForSelector('text=Заявка принята');
+    await accept(alpha, card);
     expect((await cash(alpha)).minus(a0).toFixed(2)).toBe(BN(-5).toFixed(2));
     expect((await cash(beta)).minus(b0).toFixed(2)).toBe(BN(5).toFixed(2));
   });
@@ -150,8 +158,7 @@ maybe('межбанковский рынок', () => {
     const card = beta.locator(`[data-order="${id}"]`);
     await card.waitFor({ timeout: 7000 });
     const before = await deals(betaId, 'interbank_borrow');
-    await card.getByRole('button', { name: 'Принять' }).dblclick();
-    await beta.waitForSelector('text=Заявка принята');
+    await accept(beta, card, 'dblclick');
     expect(await deals(betaId, 'interbank_borrow')).toBe(before + 1);
   });
 
