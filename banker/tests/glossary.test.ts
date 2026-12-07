@@ -8,7 +8,7 @@ import { makeCtx } from './helpers';
 const KPIS = ['total_cash', 'free_cash', 'equity', 'deposits', 'loans', 'month_profit', 'total_profit', 'upcoming', 'violations'];
 const NORMS = ['reserve', 'car', 'lcr', 'nsfr', 'hqla', 'large_exposure'];
 const RISKS = ['liquidity', 'credit', 'interest', 'fx', 'concentration'];
-const OTHER = ['rating', 'collateral', 'expected_loss', 'interest_day', 'repo', 'interbank', 'bonds', 'reserve_required', 'accrued', 'extension'];
+const OTHER = ['roa', 'roe', 'nim', 'rating', 'collateral', 'expected_loss', 'interest_day', 'repo', 'interbank', 'bonds', 'reserve_required', 'accrued', 'extension'];
 
 describe('словарь «Что это значит?»', () => {
   test('есть девять показателей, шесть нормативов, пять рисков и остальные термины', () => {
@@ -30,7 +30,7 @@ describe('словарь «Что это значит?»', () => {
 
   test('аббревиатуры допускаются в заголовке только в скобках после русского названия', () => {
     for (const [key, g] of Object.entries(GLOSSARY)) {
-      const abbr = g.title.match(/\b(CAR|LCR|NSFR|HQLA)\b/);
+      const abbr = g.title.match(/\b(CAR|LCR|NSFR|HQLA|ROA|ROE|NIM)\b/);
       if (abbr) expect(g.title, key).toMatch(/^[А-Яа-яЁё][^()]*\([A-Z]+\)$/);
     }
   });
