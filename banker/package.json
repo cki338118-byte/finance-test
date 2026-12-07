@@ -13,6 +13,8 @@
     "start": "next start",
     "test:ui": "next build && vitest run tests/ui",
     "dev:seed": "tsx scripts/dev-seed.ts",
+    "db:init": "tsx scripts/db-init.ts",
+    "check:deploy": "tsx scripts/check-deploy.ts",
     "screenshots": "next build && BANKER_SCREENSHOTS=1 vitest run tests/ui/journey.test.ts tests/ui/admin-journey.test.ts"
   },
   "dependencies": {
