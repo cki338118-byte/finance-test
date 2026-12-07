@@ -220,3 +220,10 @@ ul.flows li { margin-bottom: 4px; overflow-wrap: anywhere; }
   .topbar-tools { width: 100%; justify-content: flex-end; }
   .news-panel { right: auto; left: 0; }
 }
+
+/* ---- кнопки-ссылки и главная ---- */
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
+a.btn.primary { color: var(--accent-contrast); }
+.card.good { border-color: var(--green); background: var(--green-bg); }
+.card.bad { border-color: var(--red); background: var(--red-bg); }
+a.what-to-do { font-weight: 700; margin-left: 6px; }

@@ -23,7 +23,7 @@ export const NAV: { href: string; label: string }[] = [
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [menu, setMenu] = useState(false);
-  const { data: me, error } = useApi<MeResponse>('/api/me', { pollMs: 10_000 });
+  const { data: me, error } = useApi<MeResponse>('/api/me', { pollMs: 5_000 });
   const [toast, setToast] = useState<string | null>(null);
   const lastDay = useRef<number | null>(null);
 
@@ -61,7 +61,7 @@ export function Shell({ children }: { children: ReactNode }) {
         })}
       </nav>
       {notice && <div className={`alert ${notice.cls} banner`}>{notice.text}</div>}
-      <div className="page">{children}</div>
+      <main className="page">{children}</main>
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </MeContext.Provider>
   );
