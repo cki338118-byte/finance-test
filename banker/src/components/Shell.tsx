@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MeResponse } from '@/lib/api-types';
+import { api } from '@/lib/client/api';
 import { useApi } from '@/lib/client/useApi';
 import { MeContext } from './MeContext';
 import { Toast } from './Toast';
@@ -52,6 +53,11 @@ export function Shell({ children }: { children: ReactNode }) {
           : me.game.status === 'finished' ? { cls: 'info', text: 'Игра завершена. Итоги — на странице «Рейтинг».' }
             : null;
 
+  async function backToPanel() {
+    // сессия просмотра закрывается, чтобы она не осталась в браузере преподавателя
+    try { await api('/api/logout', { method: 'POST' }); } finally { window.location.assign(`/admin/games/${me!.game.id}`); }
+  }
+
   return (
     <MeContext.Provider value={me}>
       <TopBar me={me} menuOpen={menu} onMenu={() => setMenu((m) => !m)} />
@@ -63,6 +69,12 @@ export function Shell({ children }: { children: ReactNode }) {
           );
         })}
       </nav>
+      {me.viewer && (
+        <div className="alert info banner row between" data-testid="viewer-banner">
+          <span>{`Вы смотрите банк «${me.bank.name}» как администратор. Операции недоступны.`}</span>
+          <button type="button" className="btn" onClick={backToPanel}>Вернуться в панель</button>
+        </div>
+      )}
       {notice && <div className={`alert ${notice.cls} banner`}>{notice.text}</div>}
       <main className="page">{children}</main>
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}

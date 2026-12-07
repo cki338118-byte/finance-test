@@ -8,6 +8,8 @@ export interface ApiErrorBody { error: { code: string; message: string }; blocke
 
 export interface MeResponse {
   bank: { id: string; name: string; status: 'active' | 'revoked' };
+  /** Преподаватель смотрит этот банк только на чтение («Зайти в банк» в панели). */
+  viewer: boolean;
   game: {
     id: string; name: string; status: 'draft' | 'running' | 'paused' | 'finished';
     day: number; totalDays: number; daysLeft: number; daysInMonth: number; lessonEnd: string | null;

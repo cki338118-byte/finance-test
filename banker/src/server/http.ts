@@ -1,5 +1,5 @@
 import type { Blocker } from '../engine/types';
-import { readAdminToken, readSessionToken, verifyAdminSession, verifySession } from './auth';
+import { isSessionCurrent, readAdminToken, readSessionToken, verifyAdminSession, verifySession } from './auth';
 import type { Sql } from './db';
 import type { Parsed } from './inputs';
 import { getSecret, getSql } from './runtime';
@@ -76,8 +76,7 @@ export function withBank(handler: (call: BankCall) => Promise<Response>, opts: {
       const session = token ? await verifySession(token, getSecret()) : null;
       if (!session) return fail(401, 'unauthorized', 'Войдите в систему, чтобы продолжить.');
       const sql = getSql();
-      const rows = await sql`select session_epoch from banker.banks where id = ${session.bankId} and game_id = ${session.gameId}`;
-      if (!rows.length || (rows[0].session_epoch as number) !== (session.epoch ?? 0)) return fail(401, 'unauthorized', 'Войдите в систему, чтобы продолжить.');
+      if (!(await isSessionCurrent(sql, session))) return fail(401, 'unauthorized', 'Войдите в систему, чтобы продолжить.');
       if (opts.write && session.viewer) return fail(403, 'viewer_readonly', 'Вы смотрите банк как администратор: операции недоступны.');
       return await handler({ req, bankId: session.bankId, gameId: session.gameId, sql, viewer: session.viewer === true });
     } catch (e) {

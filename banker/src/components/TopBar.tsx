@@ -27,6 +27,9 @@ export function TopBar({ me, menuOpen, onMenu }: { me: MeResponse; menuOpen: boo
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
+  // таймер, включённый или изменённый преподавателем позже, должен сразу показывать верные минуты, а не ждать очередного тика
+  const lessonEnd = me.game.lessonEnd;
+  useEffect(() => { setNow(Date.now()); }, [lessonEnd]);
 
   const { data: news } = useApi<{ items: NewsView[] }>('/api/bank/news', { pollMs: 15_000 });
   const [seen, setSeen] = useState(0);

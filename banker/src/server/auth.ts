@@ -86,6 +86,15 @@ function readCookie(cookieHeader: string | null, name: string): string | null {
   return null;
 }
 
+/**
+ * Сессия действительна, если банк есть в этой игре и номер сессии совпадает с записанным у банка: после смены пароля
+ * номер растёт, и все прежние входы перестают действовать (подпись у них при этом по-прежнему верна).
+ */
+export async function isSessionCurrent(sql: Sql, s: Session): Promise<boolean> {
+  const rows = await sql`select session_epoch from banker.banks where id = ${s.bankId} and game_id = ${s.gameId}`;
+  return rows.length === 1 && (rows[0].session_epoch as number) === (s.epoch ?? 0);
+}
+
 export const readSessionToken = (cookieHeader: string | null): string | null => readCookie(cookieHeader, COOKIE);
 
 // ---------------------------------------------------------------- администратор
