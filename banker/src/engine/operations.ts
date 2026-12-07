@@ -85,9 +85,8 @@ function staticBlockers(bank: BankState, ctx: GameContext, input: OperationInput
     }
     case 'capital': {
       if (!parseAmount(input.amount)) return [{ code: 'bad_amount', message: msg.badAmount() }];
-      const initial = balanceOf(bank, 'CAPITAL_PAID').minus(bank.capitalInjected);
-      const left = round2(initial.times(cfg.limits.capitalInjectionShare)).minus(bank.capitalInjected);
-      return input.amount.gt(left) ? [{ code: 'capital_limit', message: msg.capitalLimit(left.gt(0) ? left : ZERO) }] : [];
+      const left = capitalInjectionLeft(bank, ctx);
+      return input.amount.gt(left) ? [{ code: 'capital_limit', message: msg.capitalLimit(left) }] : [];
     }
     case 'extend_deposit': {
       if (!parseAmount(input.amount)) return [{ code: 'bad_amount', message: msg.badAmount() }];
@@ -148,8 +147,15 @@ function staticBlockers(bank: BankState, ctx: GameContext, input: OperationInput
   }
 }
 
+/** Сколько ещё акционеры могут внести в капитал: лимит (доля стартового капитала) минус уже внесённое. */
+export function capitalInjectionLeft(bank: BankState, ctx: GameContext): Decimal {
+  const initial = balanceOf(bank, 'CAPITAL_PAID').minus(bank.capitalInjected);
+  const left = round2(initial.times(ctx.config.limits.capitalInjectionShare)).minus(bank.capitalInjected);
+  return left.gt(0) ? left : ZERO;
+}
+
 /** Средневзвешенная ставка по всем привлечённым деньгам банка («стоимость ваших денег»). */
-function averageFundingRate(bank: BankState): Decimal {
+export function averageFundingRate(bank: BankState): Decimal {
   let sum = ZERO;
   let weight = ZERO;
   for (const d of bank.deals) {
