@@ -295,3 +295,16 @@ dl.glossary dd { margin: 2px 0 0; }
 @media (max-width: 560px) { .tab { padding: 10px 10px; } }
 ::placeholder { color: var(--muted); opacity: 1; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+
+/* ---- панель преподавателя ---- */
+.game-row h2 { margin: 0; overflow-wrap: anywhere; }
+.passwords td { overflow-wrap: anywhere; }
+code.password { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 1.1rem; letter-spacing: 0.04em; user-select: all; }
+textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 11px 12px; }
+input[aria-invalid='true'], textarea[aria-invalid='true'] { border-color: var(--red); }
+@media print {
+  .no-print, .topbar, .mainnav { display: none !important; }
+  body { background: #fff; color: #000; }
+  .card { box-shadow: none; border: 1px solid #888; }
+  .alert { border-color: #888; background: #fff; color: #000; }
+}
