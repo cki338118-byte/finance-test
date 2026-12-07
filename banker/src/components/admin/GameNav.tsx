@@ -1,13 +1,14 @@
 import Link from 'next/link';
 
-export type GameSection = 'panel' | 'settings';
+export type GameSection = 'panel' | 'settings' | 'events';
 
 const ITEMS: { key: GameSection; label: string; href: (id: string) => string }[] = [
   { key: 'panel', label: 'Панель', href: (id) => `/admin/games/${id}` },
   { key: 'settings', label: 'Настройки', href: (id) => `/admin/games/${id}/settings` },
+  { key: 'events', label: 'События', href: (id) => `/admin/games/${id}/events` },
 ];
 
-/** Разделы одной игры: панель, настройки (события и журнал добавляются вместе со своими страницами). */
+/** Разделы одной игры: панель, настройки, события (журнал добавляется вместе со своей страницей). */
 export function GameNav({ gameId, current }: { gameId: string; current: GameSection }) {
   return (
     <nav className="subnav no-print" aria-label="Разделы игры">
