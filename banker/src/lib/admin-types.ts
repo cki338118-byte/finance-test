@@ -37,6 +37,9 @@ export interface SettingsPage {
 
 export interface TeamPassword { bankId: string; name: string; password: string }
 
+/** Демо-игра: пять банков со сценарием на `stoppedAtDay`-м дне; `style` — стратегия команды словами; `skipped` — отклонённые движком действия сценария (в норме пусто). */
+export interface CreatedDemoResponse { gameId: string; stoppedAtDay: number; teams: (TeamPassword & { style: string })[]; skipped: string[] }
+
 export interface AdminGamesResponse { games: AdminGameRow[] }
 export interface CreatedGameResponse { gameId: string; teams: TeamPassword[] }
 

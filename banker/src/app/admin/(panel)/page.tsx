@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { DemoCard } from '@/components/admin/DemoCard';
 import { NewGameForm } from '@/components/admin/NewGameForm';
 import { PasswordsCard } from '@/components/admin/PasswordsCard';
-import type { AdminGameRow, AdminGamesResponse, CreatedGameResponse } from '@/lib/admin-types';
+import type { AdminGameRow, AdminGamesResponse, CreatedDemoResponse, CreatedGameResponse } from '@/lib/admin-types';
 import { useApi } from '@/lib/client/useApi';
 import { plural } from '@/lib/format';
 
@@ -35,12 +36,21 @@ function GameRow({ game }: { game: AdminGameRow }) {
 export default function AdminGamesPage() {
   const { data, error, reload } = useApi<AdminGamesResponse>('/api/admin/games', { pollMs: 10_000 });
   const [created, setCreated] = useState<{ game: CreatedGameResponse; name: string } | null>(null);
+  const [demoStyles, setDemoStyles] = useState<{ name: string; style: string }[] | null>(null);
 
   return (
     <div className="stack">
       <h1>Игры</h1>
       {created && (
-        <PasswordsCard title={`Пароли команд: «${created.name}»`} rows={created.game.teams.map((t) => ({ name: t.name, password: t.password }))} onClose={() => setCreated(null)}>
+        <PasswordsCard title={`Пароли команд: «${created.name}»`} rows={created.game.teams.map((t) => ({ name: t.name, password: t.password }))} onClose={() => { setCreated(null); setDemoStyles(null); }}>
+          {demoStyles && (
+            <div className="no-print">
+              <h3>Что делает каждый банк</h3>
+              <ul className="plain-list" data-testid="demo-styles">
+                {demoStyles.map((d) => <li key={d.name}><strong>{d.name}.</strong> {d.style}</li>)}
+              </ul>
+            </div>
+          )}
           <p className="no-print"><Link className="btn" href={`/admin/games/${created.game.gameId}`}>Открыть игру</Link></p>
         </PasswordsCard>
       )}
@@ -50,7 +60,12 @@ export default function AdminGamesPage() {
         {data && data.games.length === 0 && <p className="card soft">Игр пока нет. Создайте первую игру в форме ниже.</p>}
         {data?.games.map((g) => <GameRow key={g.id} game={g} />)}
       </div>
-      <NewGameForm onCreated={(game, name) => { setCreated({ game, name }); reload(); }} />
+      <DemoCard onCreated={(demo) => {
+        setDemoStyles(demo.teams.map((t) => ({ name: t.name, style: t.style })));
+        setCreated({ game: { gameId: demo.gameId, teams: demo.teams }, name: 'Демо-игра' });
+        reload();
+      }} />
+      <NewGameForm onCreated={(game, name) => { setDemoStyles(null); setCreated({ game, name }); reload(); }} />
     </div>
   );
 }

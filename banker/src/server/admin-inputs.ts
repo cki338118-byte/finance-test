@@ -290,3 +290,14 @@ export function parseJournalQuery(q: URLSearchParams): Parsed<JournalFilter> {
     return out;
   });
 }
+
+// ---------------------------------------------------------------- демо-игра
+
+/** Тело запроса «Создать демо-игру» — пустой объект: никаких параметров демо не принимает. */
+export function parseDemoInput(json: unknown): Parsed<Record<string, never>> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть пустым объектом {}.');
+    only(json, []);
+    return {};
+  });
+}

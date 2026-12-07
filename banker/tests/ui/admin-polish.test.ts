@@ -33,6 +33,10 @@ const SCENES: Scene[] = [
       await p.getByRole('button', { name: 'Скопировать всё' }).click();
     },
   },
+  {
+    name: 'список игр: демо-игра', path: () => '/admin', ready: '[data-testid="game-row"]',
+    act: async (p) => { await p.getByRole('button', { name: 'Создать демо-игру' }).click(); await p.waitForSelector('[data-testid="demo-styles"]', { timeout: 40_000 }); },
+  },
   { name: 'панель игры', path: (i) => `/admin/games/${i.game}`, ready: '[data-testid="bank-row"]' },
   {
     name: 'панель игры: окно подтверждения', path: (i) => `/admin/games/${i.game}`, ready: '[data-testid="bank-row"]', skipKeyboard: true,
