@@ -1,15 +1,22 @@
-'use client';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { LoginForm } from '@/components/LoginForm';
+import { readSessionToken, verifySession } from '@/server/auth';
+import { getSecret } from '@/server/runtime';
 
-import { toggleTheme } from '@/lib/client/theme';
+export const dynamic = 'force-dynamic';
 
-export default function Home() {
+/** Страница входа. Уже вошедшую команду сразу отправляем в банк. */
+export default async function Home() {
+  const token = readSessionToken((await headers()).get('cookie'));
+  if (token && (await verifySession(token, getSecret()))) redirect('/bank');
   return (
-    <main className="page narrow">
-      <h1>Банкир</h1>
-      <p className="muted">Управляйте банком: сайт сам считает проценты, платежи, нормативы и риски.</p>
-      <button type="button" className="btn" data-testid="theme-toggle" onClick={() => toggleTheme()}>
-        Сменить тему
-      </button>
+    <main className="page narrow stack">
+      <div>
+        <h1>Банкир</h1>
+        <p className="muted">Управляйте банком: сайт сам считает проценты, платежи, нормативы и риски.</p>
+      </div>
+      <LoginForm />
     </main>
   );
 }
