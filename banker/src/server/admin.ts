@@ -1,9 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import type { AdminGameRow, SettingsLogRow, SettingsPage } from '../lib/admin-types';
+import type { AdminEventRow, AdminGameRow, SettingsLogRow, SettingsPage } from '../lib/admin-types';
 import { defaultConfig } from '../engine/config';
 import { applySettings, configDiff, describeSettings, type AppliedChange, type SettingError } from '../engine/settings';
 import { D } from '../engine/money';
-import type { BorrowerPatch } from './admin-inputs';
+import type { BorrowerPatch, EventKnown } from './admin-inputs';
+import { describeEvent } from './admin-views';
 import { loadGame } from './persistence';
 import { hashPassword } from './auth';
 import type { Sql } from './db';
@@ -216,5 +217,38 @@ export async function updateBorrower(sql: Sql, gameId: string, borrowerId: strin
       demand_limit = ${(patch.demandLimit ?? D(b.demand as string)).toFixed(2)}, max_rate_base = ${(patch.maxRateBase ?? D(b.rate as string)).toFixed(8)}
       where game_id = ${gameId} and id = ${borrowerId}`;
     await tx`insert into banker.settings_log (game_id, day, changes) values (${gameId}, ${g.current_day}, ${tx.json({ author, items } as never)})`;
+  });
+}
+
+// ---------------------------------------------------------------- события
+
+/** Что нужно знать для разбора события: банки и заёмщики игры и текущий день. События допустимы только в идущей игре (или на паузе). */
+export async function loadEventContext(sql: Sql, gameId: string): Promise<EventKnown> {
+  const g = await getGameRow(sql, gameId);
+  if (!g) throw new NotFoundError('Игра не найдена.');
+  if (g.status === 'draft') throw new GameStateError('Игра ещё не начата: нажмите «Начать игру», и события станут доступны.');
+  if (g.status === 'finished') throw new GameStateError('Игра завершена: события больше недоступны.');
+  const banks = await sql`select id from banker.banks where game_id = ${gameId}`;
+  const borrowers = await sql`select id from banker.borrowers where game_id = ${gameId}`;
+  return { bankIds: new Set(banks.map((r) => r.id as string)), borrowerIds: new Set(borrowers.map((r) => r.id as string)), day: g.day };
+}
+
+/** Проведённые события игры: новые сверху, с русским названием и описанием (не больше 300). */
+export async function listEvents(sql: Sql, gameId: string): Promise<AdminEventRow[]> {
+  await assertGame(sql, gameId);
+  const rows = await sql`select id, day, type, params, created_at from banker.events where game_id = ${gameId} order by created_at desc, id desc limit 300`;
+  const banks = await sql`select id, name from banker.banks where game_id = ${gameId}`;
+  const borrowers = await sql`select id, name from banker.borrowers where game_id = ${gameId}`;
+  const names = {
+    banks: new Map(banks.map((r) => [r.id as string, r.name as string] as const)),
+    borrowers: new Map(borrowers.map((r) => [r.id as string, r.name as string] as const)),
+  };
+  return rows.map((r) => {
+    const params = (r.params ?? {}) as Record<string, unknown>;
+    const { title, description } = describeEvent(r.type as string, params, names);
+    return {
+      id: r.id as string, day: r.day as number, type: r.type as string, title, description,
+      auto: params.auto === true, createdAt: new Date(r.created_at as string).toISOString(),
+    };
   });
 }

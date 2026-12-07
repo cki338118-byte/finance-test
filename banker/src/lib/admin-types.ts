@@ -40,4 +40,8 @@ export interface TeamPassword { bankId: string; name: string; password: string }
 export interface AdminGamesResponse { games: AdminGameRow[] }
 export interface CreatedGameResponse { gameId: string; teams: TeamPassword[] }
 
+/** Проведённое событие в списке преподавателя; `auto` — вызвано самой игрой (случайный дефолт), а не преподавателем. */
+export interface AdminEventRow { id: string; day: number; type: string; title: string; description: string; auto: boolean; createdAt: string }
+export interface AdminEventsResponse { events: AdminEventRow[] }
+
 export type { AppliedChange, GameOptions, SettingView };

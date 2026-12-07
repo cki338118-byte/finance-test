@@ -1,5 +1,7 @@
 import type Decimal from 'decimal.js';
+import type { GameEvent } from '../engine/events';
 import { defaultOptions, type GameOptions } from '../engine/gameOptions';
+import { D } from '../engine/money';
 import { parseSettingValue, type SettingDef } from '../engine/settings';
 import type { Rating } from '../engine/types';
 import { bad, guard, isObj, only, type Parsed } from './inputs';
@@ -141,5 +143,103 @@ export function parseBorrowerPatch(json: unknown): Parsed<BorrowerPatch> {
       out.maxRateBase = r.raw as Decimal;
     }
     return out;
+  });
+}
+
+// ---------------------------------------------------------------- события администратора
+
+/** Что известно об игре: какие банки и заёмщики в ней есть и какой сейчас день (для проверки сроков предложения). */
+export interface EventKnown { bankIds: Set<string>; borrowerIds: Set<string>; day: number }
+
+const fmtBound = (n: number) => String(n).replace('.', ',');
+
+/** Число в экранных единицах — строкой («2,5», «-1,5»): границы включительно, не больше `decimals` знаков после запятой. */
+function eventNumber(v: unknown, what: string, o: { min: number; max: number; decimals: number }): Decimal {
+  if (typeof v !== 'string') return bad(`${what} — число цифрами, переданное строкой, например "2,5".`);
+  const norm = v.trim().replace(',', '.');
+  if (!/^-?\d{1,9}(\.\d+)?$/.test(norm)) return bad(`${what}: введите число цифрами, например 2,5.`);
+  if ((norm.split('.')[1] ?? '').length > o.decimals) return bad(`${what}: после запятой можно не больше ${o.decimals} знаков.`);
+  const d = D(norm);
+  if (d.lt(o.min) || d.gt(o.max)) return bad(`${what}: допустимо от ${fmtBound(o.min)} до ${fmtBound(o.max)}.`);
+  return d;
+}
+
+function eventInt(v: unknown, what: string, min: number, max: number): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) return bad(`${what} — целое число от ${min} до ${max}.`);
+  return v;
+}
+
+function eventBank(v: unknown, known: EventKnown): string {
+  if (typeof v !== 'string' || !known.bankIds.has(v)) return bad('Выбранный банк не найден в этой игре.');
+  return v;
+}
+
+function eventBanks(v: unknown, known: EventKnown): string[] {
+  if (!Array.isArray(v)) return bad('Список банков — массив идентификаторов.');
+  if (v.length < 1) return bad('Выберите хотя бы один банк.');
+  if (v.length > 100) return bad('Слишком много банков в списке.');
+  const seen = new Set<string>();
+  for (const id of v) {
+    const bank = eventBank(id, known);
+    if (seen.has(bank)) return bad('Один и тот же банк указан дважды.');
+    seen.add(bank);
+  }
+  return v as string[];
+}
+
+function eventBorrower(v: unknown, known: EventKnown): string {
+  if (typeof v !== 'string' || !known.borrowerIds.has(v)) return bad('Заёмщик не найден в этой игре.');
+  return v;
+}
+
+/**
+ * Событие администратора из запроса `{ type, ...параметры }` (проценты, млрд и дни — в экранных единицах) в событие движка.
+ * Лишние поля, чужие банки и заёмщики, числа вне границ — понятный русский отказ; ничего не применяется.
+ */
+export function parseEventInput(json: unknown, known: EventKnown): Parsed<GameEvent> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
+    if (typeof json.type !== 'string') return bad('Укажите вид события в поле «type».');
+    switch (json.type) {
+      case 'mass_withdrawal':
+        only(json, ['type', 'share', 'bankIds']);
+        return { type: 'mass_withdrawal', share: eventNumber(json.share, 'Доля вкладов, %', { min: 1, max: 100, decimals: 2 }).div(100), bankIds: eventBanks(json.bankIds, known) };
+      case 'borrower_default':
+        only(json, ['type', 'borrowerId']);
+        return { type: 'borrower_default', borrowerId: eventBorrower(json.borrowerId, known) };
+      case 'crisis': {
+        only(json, ['type', 'severity']);
+        const severity = eventInt(json.severity, 'Сила кризиса', 1, 3);
+        return { type: 'crisis', severity: severity as 1 | 2 | 3 };
+      }
+      case 'rate_hike': {
+        only(json, ['type', 'deltaPercent']);
+        const delta = eventNumber(json.deltaPercent, 'Изменение ставок, п.п.', { min: -10, max: 10, decimals: 2 });
+        if (delta.isZero()) return bad('Изменение ставок не может быть нулевым.');
+        return { type: 'rate_hike', deltaRate: delta.div(100) };
+      }
+      case 'fx_change':
+        only(json, ['type', 'newRate']);
+        return { type: 'fx_change', newRate: eventNumber(json.newRate, 'Новый курс доллара, сумов', { min: 1000, max: 1_000_000, decimals: 2 }) };
+      case 'big_depositor':
+        only(json, ['type', 'bankId', 'amountBn', 'termDays', 'ratePercent', 'expiresDay']);
+        return {
+          type: 'big_depositor', bankId: eventBank(json.bankId, known),
+          amount: eventNumber(json.amountBn, 'Сумма вклада, млрд сумов', { min: 0.001, max: 10_000, decimals: 3 }).times(1e9),
+          termDays: eventInt(json.termDays, 'Срок вклада, дней', 7, 60),
+          rate: eventNumber(json.ratePercent, 'Ставка вклада, % годовых', { min: 0.01, max: 99, decimals: 2 }).div(100),
+          expiresDay: eventInt(json.expiresDay, 'День, до которого действует предложение', known.day, known.day + 365),
+        };
+      case 'early_repayment': {
+        only(json, ['type', 'borrowerId', 'bankIds']);
+        const borrowerId = eventBorrower(json.borrowerId, known);
+        return json.bankIds === undefined ? { type: 'early_repayment', borrowerId } : { type: 'early_repayment', borrowerId, bankIds: eventBanks(json.bankIds, known) };
+      }
+      case 'inspection':
+        only(json, ['type', 'bankIds']);
+        return { type: 'inspection', bankIds: eventBanks(json.bankIds, known) };
+      default:
+        return bad('Неизвестный вид события.');
+    }
   });
 }
