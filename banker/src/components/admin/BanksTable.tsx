@@ -105,7 +105,7 @@ export function BanksTable({ gameId, banks, onPasswords, onChanged }: {
                 {COLUMNS.map((c) => {
                   const active = sort?.key === c.key;
                   return (
-                    <th key={c.key} scope="col" className={c.num ? 'num' : undefined} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                    <th key={c.key} scope="col" className={`${c.key === 'name' ? 'bank-cell' : ''}${c.num ? ' num' : ''}`.trim() || undefined} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
                       <button type="button" className="sort" onClick={() => click(c.key)}>
                         {c.label}<span aria-hidden="true">{active ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</span>
                       </button>
@@ -113,13 +113,19 @@ export function BanksTable({ gameId, banks, onPasswords, onChanged }: {
                   );
                 })}
                 <th scope="col">Ближайший разрыв</th>
-                <th scope="col"><span className="sr-only">Действия</span></th>
               </tr>
             </thead>
             <tbody>
               {rows.map((b) => (
                 <tr key={b.id} data-testid="bank-row" data-bank-id={b.id}>
-                  <th scope="row" data-col="name">{b.name}{b.status === 'revoked' && <><br /><span className="badge red">Лицензия отозвана</span></>}</th>
+                  <th scope="row" data-col="name" className="bank-cell">
+                    <div className="bank-name">{b.name}</div>
+                    {b.status === 'revoked' && <span className="badge red">Лицензия отозвана</span>}
+                    <div className="bank-actions">
+                      <button type="button" className="btn" aria-label={`Зайти в банк «${b.name}»`} onClick={() => enter(b)}>Зайти в банк</button>
+                      <button type="button" className="btn" aria-label={`Сменить пароль команды «${b.name}»`} onClick={() => setReset(b)}>Сменить пароль</button>
+                    </div>
+                  </th>
                   <td><StatusBadge status={b.traffic} word={b.status === 'revoked' ? 'лицензия отозвана' : undefined} /></td>
                   <td className="num">{formatSum(new Decimal(b.capital))}</td>
                   <td className="num">{formatSum(new Decimal(b.monthProfit))}</td>
@@ -127,18 +133,12 @@ export function BanksTable({ gameId, banks, onPasswords, onChanged }: {
                   <td className="num">{formatSum(new Decimal(b.deposits))}</td>
                   <td className="num">{formatSum(new Decimal(b.loans))}</td>
                   <td className="num">{formatSum(new Decimal(b.freeCash))}</td>
-                  <td className="num">
+                  <td className="num norms-cell">
                     {b.violations}
                     {b.violations > 0 && <div className="small muted">{b.norms.filter((n) => !n.ok).map((n) => n.label).join(', ')}</div>}
                   </td>
                   <td className="num">{formatSum(new Decimal(b.fines))}</td>
-                  <td>{b.nextGap ? `Не хватит денег ${b.nextGap.dayLabel}: ${formatSum(new Decimal(b.nextGap.shortfall))}` : 'нет'}</td>
-                  <td>
-                    <div className="row nowrap">
-                      <button type="button" className="btn" aria-label={`Зайти в банк «${b.name}»`} onClick={() => enter(b)}>Зайти в банк</button>
-                      <button type="button" className="btn" aria-label={`Сменить пароль команды «${b.name}»`} onClick={() => setReset(b)}>Сменить пароль</button>
-                    </div>
-                  </td>
+                  <td className="gap-cell">{b.nextGap ? `Не хватит денег ${b.nextGap.dayLabel}: ${formatSum(new Decimal(b.nextGap.shortfall))}` : 'нет'}</td>
                 </tr>
               ))}
             </tbody>

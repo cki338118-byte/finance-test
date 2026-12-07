@@ -57,7 +57,7 @@ export function LessonPanel({ game, onChanged }: { game: AdminGameResponse['game
 
       <form className="field" onSubmit={submitTimer} noValidate>
         <label htmlFor="minutes">Таймер занятия, минут</label>
-        <div className="row nowrap">
+        <div className="row inputs">
           <input id="minutes" name="minutes" type="text" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)}
             aria-invalid={minutesError ? true : undefined} aria-describedby={minutesError ? 'minutes-error' : 'minutes-hint'} />
           <button type="submit" className="btn">Включить таймер</button>

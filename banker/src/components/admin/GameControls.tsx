@@ -129,7 +129,7 @@ export function GameControls({ game, onChanged }: { game: AdminGameRow; onChange
       {playing && !allClosed && (
         <form className="field" onSubmit={goTo} noValidate>
           <label htmlFor="targetDay">Перейти к дню</label>
-          <div className="row nowrap">
+          <div className="row inputs">
             <input id="targetDay" name="targetDay" type="text" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)}
               aria-invalid={targetError ? true : undefined} aria-describedby={targetError ? 'targetDay-error' : 'targetDay-hint'} />
             <button type="submit" className="btn" disabled={busy}>Перейти</button>

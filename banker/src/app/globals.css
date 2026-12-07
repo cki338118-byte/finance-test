@@ -315,9 +315,23 @@ dialog.dialog {
   width: min(520px, calc(100vw - 24px)); padding: 20px; box-shadow: var(--shadow);
 }
 dialog.dialog::backdrop { background: rgba(15, 23, 42, 0.55); }
-.banks-table { min-width: 1180px; }
-.banks-table th[scope='row'] { font-weight: 700; overflow-wrap: anywhere; }
-.banks-table td { vertical-align: middle; }
+.banks-table { min-width: 1080px; }
+.banks-table td { vertical-align: top; }
+.banks-table .num { white-space: nowrap; }
+.banks-table th.bank-cell { min-width: 170px; max-width: 230px; text-align: left; vertical-align: top; }
+.banks-table .bank-name { font-weight: 700; overflow-wrap: break-word; }
+.banks-table .badge { white-space: nowrap; margin-top: 4px; }
+.bank-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; font-weight: 400; }
+.bank-actions .btn { min-height: 38px; padding: 6px 10px; font-size: 0.9rem; white-space: nowrap; }
+.banks-table td.norms-cell { min-width: 200px; }
+.banks-table td.norms-cell .small { text-align: left; white-space: normal; }
+.banks-table td.gap-cell { min-width: 170px; }
+/* на широком экране колонка с названием и кнопками остаётся на месте при прокрутке таблицы вбок */
+@media (min-width: 721px) {
+  .banks-table th.bank-cell { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+}
+.row.inputs { flex-wrap: wrap; }
+.row.inputs > input[type='text'] { flex: 1 1 160px; min-width: 140px; }
 button.sort { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; padding: 6px 0; min-height: 40px; text-align: inherit; }
 button.sort:hover { color: var(--accent); }
 .choice input[role='switch'] { width: 44px; height: 24px; }

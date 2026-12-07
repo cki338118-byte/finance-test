@@ -37,7 +37,7 @@ export function AddTeamForm({ gameId, existing, onAdded }: { gameId: string; exi
       <h2 id="add-team-title">Добавить команду</h2>
       <div className="field">
         <label htmlFor="teamName">Название новой команды</label>
-        <div className="row nowrap">
+        <div className="row inputs">
           <input id="teamName" name="teamName" type="text" value={name} onChange={(e) => setName(e.target.value)}
             aria-invalid={error ? true : undefined} aria-describedby={error ? 'teamName-error' : undefined} />
           <button type="submit" className="btn" disabled={busy}>Добавить команду</button>

@@ -60,7 +60,7 @@ maybe('панель игры преподавателя', () => {
   const dayOf = async (gameId: string) => (await app.sql`select current_day from banker.games where id = ${gameId}`)[0].current_day as number;
   const statusOf = async (gameId: string) => (await app.sql`select status from banker.games where id = ${gameId}`)[0].status as string;
   const dialog = (page: Page) => page.getByRole('dialog');
-  const names = async (page: Page) => page.locator('[data-testid="bank-row"] [data-col="name"]').allInnerTexts();
+  const names = async (page: Page) => page.locator('[data-testid="bank-row"] .bank-name').allInnerTexts();
 
   beforeAll(async () => {
     app = await startApp({ env: { ADMIN_PASSWORD: ADMIN } });
@@ -436,6 +436,32 @@ maybe('панель игры преподавателя', () => {
     await page.getByRole('button', { name: 'Следующий день' }).click();
     await dialog(page).waitFor();
     expect(await overflow(page), JSON.stringify(await offenders(page))).toBeLessThanOrEqual(0);
+  });
+
+  // Найдено при осмотре скриншотов: на телефоне название банка рвалось по буквам, плашка лицензии вытягивалась столбиком,
+  // кнопки действий уезжали за край рамки прокрутки, а поле таймера сжималось до нескольких пикселей.
+  test.each([{ width: 375 }, { width: 1280 }])('читаемость на экране $width px: название банка и плашка не рвутся, кнопки действий видны без прокрутки, поля ввода не схлопываются', async ({ width }) => {
+    const { gameId, ids } = await seed(`Читаемость ${width}`, ['Альфа', 'Бета'], { start: true });
+    await app.sql`update banker.banks set status = 'revoked' where id = ${ids['Альфа']}`;
+    const page = await panel(gameId, { width });
+    const row = page.locator('[data-testid="bank-row"]', { hasText: 'Альфа' });
+    await row.waitFor();
+    const nameBox = await row.locator('.bank-name').boundingBox();
+    expect(nameBox.height, 'название банка уместилось в одну строку').toBeLessThan(34);
+    const badgeBox = await row.locator('.badge', { hasText: 'Лицензия отозвана' }).first().boundingBox();
+    expect(badgeBox.height, 'плашка лицензии — не столбик из букв').toBeLessThan(40);
+    const frame = await page.locator('[data-testid="banks-scroll"]').boundingBox();
+    for (const label of [/Зайти в банк/, /Сменить пароль/]) {
+      const box = await row.getByRole('button', { name: label }).boundingBox();
+      expect(box.x + box.width, `кнопка ${label} видна без прокрутки таблицы`).toBeLessThanOrEqual(frame.x + frame.width + 1);
+      expect(box.x).toBeGreaterThanOrEqual(frame.x - 1);
+    }
+    expect((await page.locator('input[name="minutes"]').boundingBox()).width, 'поле таймера').toBeGreaterThanOrEqual(140);
+    expect((await page.locator('input[name="targetDay"]').boundingBox()).width, 'поле «Перейти к дню»').toBeGreaterThanOrEqual(140);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    const { gameId: draft } = await seed(`Черновик ${width}`, ['Омега']);
+    const d = await panel(draft, { width });
+    expect((await d.locator('input[name="teamName"]').boundingBox()).width, 'поле названия команды').toBeGreaterThanOrEqual(140);
   });
 
   test('в браузере не было ни одной необработанной ошибки', () => {
