@@ -10,4 +10,4 @@ export const POST = withBank(async ({ req, bankId, sql }) => {
   if (!body.ok) return body.response;
   const r = await declineOfferFor(sql, { bankId, offerId: body.value.offerId });
   return 'blockers' in r ? blockedResponse(r.blockers) : json({ status: r.status });
-});
+}, { write: true });

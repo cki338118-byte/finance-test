@@ -1,9 +1,11 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 import type { Sql } from './db';
 
 const COOKIE = 'banker_session';
+const ADMIN_COOKIE = 'banker_admin';
 const DEFAULT_TTL = 12 * 60 * 60;
+const VIEWER_TTL = 2 * 60 * 60;
 const SCRYPT = { N: 16384, r: 8, p: 1 } as const;
 const KEYLEN = 64;
 
@@ -33,16 +35,20 @@ export function verifyPassword(plain: string, stored: string): boolean {
 
 // ---------------------------------------------------------------- сессии
 
-export interface Session { bankId: string; gameId: string }
+/**
+ * Данные сессии игрока. `viewer` — преподаватель смотрит банк только на чтение; `epoch` — номер сессии банка:
+ * после смены пароля он растёт, и прежние входы перестают действовать (нет поля — значит 0).
+ */
+export interface Session { bankId: string; gameId: string; viewer?: boolean; epoch?: number }
 
 function key(secret: string): Uint8Array {
   if (secret.length < 24) throw new Error('Секрет сессии (SESSION_SECRET) слишком короткий: нужна случайная строка не короче 24 символов');
   return new TextEncoder().encode(secret);
 }
 
-/** Подписанный токен сессии (JWT HS256). */
-export async function signSession(s: Session, secret: string, ttlSeconds = DEFAULT_TTL): Promise<string> {
-  return new SignJWT({ bid: s.bankId, gid: s.gameId })
+/** Подписанный токен сессии (JWT HS256). Сессия просмотра по умолчанию живёт два часа, обычная — двенадцать. */
+export async function signSession(s: Session, secret: string, ttlSeconds = s.viewer ? VIEWER_TTL : DEFAULT_TTL): Promise<string> {
+  return new SignJWT({ bid: s.bankId, gid: s.gameId, ...(s.viewer ? { vw: true } : {}), ...(s.epoch ? { ep: s.epoch } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(Math.floor(Date.now() / 1000) + ttlSeconds)
@@ -54,27 +60,73 @@ export async function verifySession(token: string, secret: string): Promise<Sess
   try {
     const { payload } = await jwtVerify(token, key(secret), { algorithms: ['HS256'] });
     if (typeof payload.bid !== 'string' || typeof payload.gid !== 'string' || !payload.bid || !payload.gid) return null;
-    return { bankId: payload.bid, gameId: payload.gid };
+    return {
+      bankId: payload.bid, gameId: payload.gid,
+      ...(payload.vw === true ? { viewer: true } : {}),
+      ...(typeof payload.ep === 'number' && payload.ep > 0 ? { epoch: payload.ep } : {}),
+    };
   } catch {
     return null;
   }
 }
 
 /** Значение заголовка Set-Cookie: войти (token) или выйти (null). Secure включается только по запросу (https). */
-export function sessionCookie(token: string | null, opts: { secure?: boolean } = {}): string {
-  const base = `${COOKIE}=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? DEFAULT_TTL : 0}`;
+export function sessionCookie(token: string | null, opts: { secure?: boolean; ttl?: number } = {}): string {
+  const base = `${COOKIE}=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? opts.ttl ?? DEFAULT_TTL : 0}`;
   return opts.secure ? `${base}; Secure` : base;
 }
 
-export function readSessionToken(cookieHeader: string | null): string | null {
+function readCookie(cookieHeader: string | null, name: string): string | null {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(';')) {
     const i = part.indexOf('=');
     if (i < 0) continue;
-    if (part.slice(0, i).trim() === COOKIE) return part.slice(i + 1).trim() || null;
+    if (part.slice(0, i).trim() === name) return part.slice(i + 1).trim() || null;
   }
   return null;
 }
+
+export const readSessionToken = (cookieHeader: string | null): string | null => readCookie(cookieHeader, COOKIE);
+
+// ---------------------------------------------------------------- администратор
+
+/** Пароль администратора берётся только из переменной ADMIN_PASSWORD; короче 8 знаков или не задан — вход выключен. */
+export function adminConfigured(): boolean {
+  const p = process.env.ADMIN_PASSWORD;
+  return typeof p === 'string' && p.length >= 8;
+}
+
+/** Проверка пароля администратора за постоянное время (сравниваются хэши, поэтому длина ввода не важна). */
+export function checkAdminPassword(plain: string): boolean {
+  if (!adminConfigured()) return false;
+  const digest = (v: string) => createHash('sha256').update(v.normalize('NFC')).digest();
+  return timingSafeEqual(digest(plain), digest(process.env.ADMIN_PASSWORD as string));
+}
+
+/** Токен администратора: свой признак, без банка — токен игрока им не станет, и наоборот. */
+export async function signAdminSession(secret: string, ttlSeconds = DEFAULT_TTL): Promise<string> {
+  return new SignJWT({ adm: true })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(Math.floor(Date.now() / 1000) + ttlSeconds)
+    .sign(key(secret));
+}
+
+export async function verifyAdminSession(token: string, secret: string): Promise<boolean> {
+  try {
+    const { payload } = await jwtVerify(token, key(secret), { algorithms: ['HS256'] });
+    return payload.adm === true && payload.bid === undefined;
+  } catch {
+    return false;
+  }
+}
+
+export function adminCookie(token: string | null, opts: { secure?: boolean } = {}): string {
+  const base = `${ADMIN_COOKIE}=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? DEFAULT_TTL : 0}`;
+  return opts.secure ? `${base}; Secure` : base;
+}
+
+export const readAdminToken = (cookieHeader: string | null): string | null => readCookie(cookieHeader, ADMIN_COOKIE);
 
 // ---------------------------------------------------------------- вход команды
 
@@ -89,7 +141,7 @@ export async function findBankForLogin(
   sql: Sql,
   team: string,
   password: string,
-): Promise<{ bankId: string; gameId: string; name: string } | null> {
+): Promise<{ bankId: string; gameId: string; name: string; epoch: number } | null> {
   const lower = (s: string) => s.trim().toLocaleLowerCase('ru');
   const wanted = lower(team);
   if (!wanted || !password) {
@@ -97,7 +149,7 @@ export async function findBankForLogin(
     return null;
   }
   const rows = await sql`
-    select b.id, b.game_id, b.name, b.password_hash
+    select b.id, b.game_id, b.name, b.password_hash, b.session_epoch
     from banker.banks b join banker.games g on g.id = b.game_id
     where g.status <> 'finished'
     order by g.created_at desc, b.created_at desc`;
@@ -108,7 +160,7 @@ export async function findBankForLogin(
   }
   for (const r of candidates) {
     if (verifyPassword(password, r.password_hash as string)) {
-      return { bankId: r.id as string, gameId: r.game_id as string, name: r.name as string };
+      return { bankId: r.id as string, gameId: r.game_id as string, name: r.name as string, epoch: r.session_epoch as number };
     }
   }
   return null;

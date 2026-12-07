@@ -18,7 +18,7 @@ maybe('вход команды по названию и паролю', () => {
 
   test('находит банк по названию и паролю; регистр и пробелы по краям не важны', async () => {
     const { gameId, bankId } = await mk('Альфа', 'пароль-1');
-    expect(await findBankForLogin(sql, 'Альфа', 'пароль-1')).toEqual({ bankId, gameId, name: 'Альфа' });
+    expect(await findBankForLogin(sql, 'Альфа', 'пароль-1')).toEqual({ bankId, gameId, name: 'Альфа', epoch: 0 });
     expect(await findBankForLogin(sql, '  альфа ', 'пароль-1')).toMatchObject({ bankId });
     expect(await findBankForLogin(sql, 'АЛЬФА', 'пароль-1')).toMatchObject({ bankId });
   });

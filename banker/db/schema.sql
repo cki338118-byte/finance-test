@@ -38,6 +38,8 @@ create table if not exists banker.banks (
   unique (game_id, name)
 );
 
+alter table banker.banks add column if not exists session_epoch int not null default 0;  -- растёт при смене пароля: старые входы команды перестают действовать
+
 create table if not exists banker.borrowers (
   game_id        uuid not null references banker.games(id) on delete cascade,
   id             text not null,

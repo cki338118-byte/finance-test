@@ -1,5 +1,5 @@
 import type { Blocker } from '../engine/types';
-import { readSessionToken, verifySession } from './auth';
+import { readAdminToken, readSessionToken, verifyAdminSession, verifySession } from './auth';
 import type { Sql } from './db';
 import type { Parsed } from './inputs';
 import { getSecret, getSql } from './runtime';
@@ -52,7 +52,7 @@ export function blockedResponse(blockers: Blocker[]): Response {
   return fail(status, lead.code, lead.message, { blockers });
 }
 
-export interface BankCall { req: Request; bankId: string; gameId: string; sql: Sql }
+export interface BankCall { req: Request; bankId: string; gameId: string; sql: Sql; /** Преподаватель смотрит этот банк только на чтение. */ viewer: boolean }
 
 function mapError(e: unknown): Response {
   if (e instanceof NotFoundError) return fail(404, 'not_found', e.message);
@@ -65,18 +65,39 @@ function mapError(e: unknown): Response {
 
 /**
  * Оборачивает обработчик, которому нужен вошедший банк: проверяет подписанную cookie, существование банка
- * в игре из сессии и переводит исключения в понятные ответы. Банк берётся ТОЛЬКО из сессии.
+ * в игре из сессии и номер сессии (после смены пароля старые входы недействительны) и переводит исключения
+ * в понятные ответы. Банк берётся ТОЛЬКО из сессии. С `write: true` сессия «только чтение» получает 403.
  */
-export function withBank(handler: (call: BankCall) => Promise<Response>): (req: Request) => Promise<Response> {
+export function withBank(handler: (call: BankCall) => Promise<Response>, opts: { write?: boolean } = {}): (req: Request) => Promise<Response> {
   return async (req) => {
     try {
       const token = readSessionToken(req.headers.get('cookie'));
       const session = token ? await verifySession(token, getSecret()) : null;
       if (!session) return fail(401, 'unauthorized', 'Войдите в систему, чтобы продолжить.');
       const sql = getSql();
-      const rows = await sql`select 1 from banker.banks where id = ${session.bankId} and game_id = ${session.gameId}`;
-      if (!rows.length) return fail(401, 'unauthorized', 'Войдите в систему, чтобы продолжить.');
-      return await handler({ req, bankId: session.bankId, gameId: session.gameId, sql });
+      const rows = await sql`select session_epoch from banker.banks where id = ${session.bankId} and game_id = ${session.gameId}`;
+      if (!rows.length || (rows[0].session_epoch as number) !== (session.epoch ?? 0)) return fail(401, 'unauthorized', 'Войдите в систему, чтобы продолжить.');
+      if (opts.write && session.viewer) return fail(403, 'viewer_readonly', 'Вы смотрите банк как администратор: операции недоступны.');
+      return await handler({ req, bankId: session.bankId, gameId: session.gameId, sql, viewer: session.viewer === true });
+    } catch (e) {
+      return mapError(e);
+    }
+  };
+}
+
+/**
+ * Оборачивает обработчик администратора: нужна подписанная cookie администратора (cookie игрока не подходит).
+ * Параметры адреса (`[gameId]` и т. п.) приходят вторым аргументом маршрута Next.js и передаются в `params`.
+ */
+export function withAdmin(
+  handler: (a: { req: Request; sql: Sql; params: Record<string, string> }) => Promise<Response>,
+): (req: Request, routeCtx?: { params: Promise<Record<string, string>> }) => Promise<Response> {
+  return async (req, routeCtx) => {
+    try {
+      const token = readAdminToken(req.headers.get('cookie'));
+      if (!token || !(await verifyAdminSession(token, getSecret()))) return fail(401, 'unauthorized', 'Войдите как администратор.');
+      const params = routeCtx ? await routeCtx.params : {};
+      return await handler({ req, sql: getSql(), params });
     } catch (e) {
       return mapError(e);
     }

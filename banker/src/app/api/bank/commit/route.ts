@@ -10,4 +10,4 @@ export const POST = withBank(async ({ req, bankId, sql }) => {
   if (!body.ok) return body.response;
   const r = await commitOp(sql, { bankId, ...body.value });
   return r.status === 'rejected' ? blockedResponse(r.blockers) : json({ status: r.status, preview: r.preview });
-});
+}, { write: true });

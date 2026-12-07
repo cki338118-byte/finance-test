@@ -16,7 +16,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!okShape) return fail(400, 'bad_request', 'Укажите название команды и пароль.');
     const found = await findBankForLogin(getSql(), v.team as string, v.password as string);
     if (!found) return fail(401, 'bad_credentials', 'Неверное название команды или пароль.');
-    const token = await signSession({ bankId: found.bankId, gameId: found.gameId }, getSecret());
+    const token = await signSession({ bankId: found.bankId, gameId: found.gameId, epoch: found.epoch }, getSecret());
     return json({ ok: true, bank: { name: found.name } }, 200, { 'set-cookie': sessionCookie(token, { secure: isHttps(req) }) });
   } catch (e) {
     console.error('[banker] ошибка входа:', e);

@@ -10,4 +10,4 @@ export const POST = withBank(async ({ req, bankId, sql }) => {
   if (!body.ok) return body.response;
   await cancelOrder(sql, { bankId, orderId: body.value.orderId });
   return json({ ok: true });
-});
+}, { write: true });
