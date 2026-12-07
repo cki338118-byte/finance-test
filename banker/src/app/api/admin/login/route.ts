@@ -1,6 +1,7 @@
 import { adminConfigured, adminCookie, checkAdminPassword, signAdminSession } from '@/server/auth';
 import { fail, isHttps, json, readJson } from '@/server/http';
-import { getSecret } from '@/server/runtime';
+import { getSecret, getSql } from '@/server/runtime';
+import { checkThrottle, clearFailures, recordFailure, throttledResponse, throttleKey } from '@/server/throttle';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,15 @@ export async function POST(req: Request): Promise<Response> {
     if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((k) => k !== 'password') || typeof v.password !== 'string' || v.password.length < 1) {
       return fail(400, 'bad_request', 'Укажите пароль.');
     }
-    if (v.password.length > 1000 || !checkAdminPassword(v.password)) return fail(401, 'bad_credentials', 'Неверный пароль.');
+    const sql = getSql();
+    const throttleId = throttleKey('admin', '', req);
+    const limit = await checkThrottle(sql, throttleId);
+    if (limit.blocked) return throttledResponse(limit.retryAfterSec);
+    if (v.password.length > 1000 || !checkAdminPassword(v.password)) {
+      await recordFailure(sql, throttleId);
+      return fail(401, 'bad_credentials', 'Неверный пароль.');
+    }
+    await clearFailures(sql, throttleId);
     const token = await signAdminSession(getSecret());
     return json({ ok: true }, 200, { 'set-cookie': adminCookie(token, { secure: isHttps(req) }) });
   } catch (e) {

@@ -223,6 +223,13 @@ create table if not exists banker.settings_log (
   created_at  timestamptz not null default now()
 );
 
+-- неудачные попытки входа (ограничение подбора паролей): 10 за 10 минут на ключ
+create table if not exists banker.login_attempts (
+  key  text not null,
+  at   timestamptz not null default now()
+);
+create index if not exists login_attempts_key_at on banker.login_attempts (key, at);
+
 -- ---------------------------------------------------------------- защита: RLS без политик на всех таблицах схемы
 do $$
 declare r record;
