@@ -332,3 +332,8 @@ button.sort:hover { color: var(--accent); }
 .setting .row.nowrap > input, .setting .row.nowrap > select { min-width: 0; }
 select { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 11px 12px; min-height: 46px; }
 .sticky-bar { position: sticky; top: 0; z-index: 5; }
+
+/* ---- журнал ---- */
+.journal-table { min-width: 760px; }
+.journal-table td.plus { color: var(--green); }
+.journal-table td[data-col='what'] { overflow-wrap: anywhere; }

@@ -5,10 +5,10 @@ import type { AdminGameRow } from '@/lib/admin-types';
 import { api } from '@/lib/client/api';
 import { plural } from '@/lib/format';
 import { ConfirmDialog } from './ConfirmDialog';
+import { BalanceResult, type BalanceReport } from './BalanceResult';
 import { adminErrorText } from './errors';
 
 interface Confirm { title: string; text: ReactNode; label: string; run: () => Promise<void> }
-interface BalanceReport { ok: boolean; banks: { bankId: string; name: string; diff: string; subledgerDiffs: unknown[] }[] }
 
 const daysWord = (n: number) => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
 
@@ -152,15 +152,7 @@ export function GameControls({ game, onChanged }: { game: AdminGameRow; onChange
         </div>
       )}
 
-      {balance && (
-        <div className={`alert ${balance.ok ? 'ok' : 'danger'}`} data-testid="balance-result" role="status">
-          {balance.ok
-            ? 'Всё сходится: у каждого банка активы равны обязательствам плюс капитал.'
-            : balance.banks.filter((b) => b.diff !== '0' && b.diff !== '0.00' || b.subledgerDiffs.length > 0).map((b) => (
-              <p key={b.bankId}>{`У банка «${b.name}» не сходится на ${b.diff} сумов.`}</p>
-            ))}
-        </div>
-      )}
+      {balance && <BalanceResult report={balance} />}
 
       {confirm && (
         <ConfirmDialog title={confirm.title} confirmLabel={confirm.label} busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => once(confirm.run)}>

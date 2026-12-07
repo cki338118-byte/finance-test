@@ -270,8 +270,11 @@ export async function queryJournal(sql: Sql, gameId: string, f: JournalFilter): 
   }
   const limit = f.limit ?? 100;
   const group = f.group ?? 'all';
+  const playerKinds = kindsOfGroup('player');
   const listed = group === 'player' || group === 'payments' || group === 'fines' ? kindsOfGroup(group) : null;
-  const others = group === 'system' ? [...kindsOfGroup('player'), ...kindsOfGroup('payments'), ...kindsOfGroup('fines')] : null;
+  const others = group === 'system' ? [...playerKinds, ...kindsOfGroup('payments'), ...kindsOfGroup('fines')] : null;
+  // стартовые сделки банка (открывающие остатки) — не операции игрока: как и в «Истории» игрока, они относятся к служебным
+  const opening = sql`exists (select 1 from banker.deals od where od.id = e.deal_id and od.meta->>'opening' = 'true')`;
   const needle = f.text ? f.text.toLowerCase() : null;
   const rows = await sql`
     select e.seq::text as seq, e.day, e.bank_id, b.name as bank_name, e.kind, e.memo,
@@ -283,7 +286,8 @@ export async function queryJournal(sql: Sql, gameId: string, f: JournalFilter): 
     where b.game_id = ${gameId}
       ${f.bankId ? sql`and e.bank_id = ${f.bankId}` : sql``}
       ${listed ? sql`and e.kind = any(${listed as string[]})` : sql``}
-      ${others ? sql`and not (e.kind = any(${others as string[]}))` : sql``}
+      ${group === 'player' ? sql`and not ${opening}` : sql``}
+      ${others ? sql`and (not (e.kind = any(${others as string[]})) or (e.kind = any(${playerKinds as string[]}) and ${opening}))` : sql``}
       ${f.fromDay !== undefined ? sql`and e.day >= ${f.fromDay}` : sql``}
       ${f.toDay !== undefined ? sql`and e.day <= ${f.toDay}` : sql``}
       ${f.before !== undefined ? sql`and e.seq < ${f.before}` : sql``}

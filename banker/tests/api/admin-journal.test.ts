@@ -169,6 +169,18 @@ maybe('журнал операций (API администратора)', () => 
     expect((await all('group=all')).map((r) => r.seq)).toEqual((await all()).map((r) => r.seq));
   });
 
+  test('стартовые сделки банка (открывающие остатки) — служебные, а не «Операции игроков»; чужих операций игроков в группе нет', async () => {
+    const opening = new Set((await sql`select e.seq::int as seq from banker.entries e join banker.deals d on d.id = e.deal_id
+      join banker.banks b on b.id = e.bank_id where b.game_id = ${gameId} and d.meta->>'opening' = 'true'`).map((r) => r.seq as number));
+    expect(opening.size).toBeGreaterThan(5); // у каждого стартового банка есть открывающие сделки
+    const player = await all('group=player');
+    expect(player.filter((r) => opening.has(r.seq)).map((r) => r.memo)).toEqual([]);
+    expect(player.map((r) => r.kind).filter((k) => k.startsWith('open_'))).toHaveLength(3); // депозит и кредит «Альфы», депозит «Беты»
+    const system = await all('group=system');
+    expect(system.filter((r) => opening.has(r.seq) && r.kind.startsWith('open_')).length).toBeGreaterThan(5);
+    expect(player.length + system.length + (await all('group=payments')).length + (await all('group=fines')).length).toBe((await all()).length);
+  });
+
   test('группа «Платежи» — возврат основного долга и проценты по календарю', async () => {
     const rows = await all('group=payments');
     expect(rows.length).toBeGreaterThan(0);
@@ -191,7 +203,10 @@ maybe('журнал операций (API администратора)', () => 
     const rows = await all('group=system');
     const kinds = new Set(rows.map((r) => r.kind));
     expect(kinds.has('accrual') && kinds.has('opex_accrual')).toBe(true);
-    for (const k of kinds) expect(groupOfKind(k), k).toBe('system');
+    // служебные виды проводок и стартовые сделки банка (по виду они «открытие сделки», но совершил их не игрок)
+    const opening = new Set((await sql`select e.seq::int as seq from banker.entries e join banker.deals d on d.id = e.deal_id
+      join banker.banks b on b.id = e.bank_id where b.game_id = ${gameId} and d.meta->>'opening' = 'true'`).map((r) => r.seq as number));
+    for (const r of rows) expect(groupOfKind(r.kind) === 'system' || opening.has(r.seq), `${r.kind} #${r.seq}`).toBe(true);
     const sum = (await all('group=player')).length + (await all('group=payments')).length + (await all('group=fines')).length + rows.length;
     expect(sum).toBe((await all()).length); // группы не пересекаются и покрывают всё
   });
