@@ -66,6 +66,9 @@ maybe('сквозной сценарий занятия: преподавате�
     expect(Object.keys(passwords).sort()).toEqual(['Альфа', 'Бета']);
     const href = await card.getByRole('link', { name: 'Открыть игру' }).getAttribute('href');
     gameId = href!.split('/').pop()!;
+    // Сценарий должен повторяться от запуска к запуску: зерно закреплено, а случайные проверки регулятора выключены
+    // (их исход зависит от случайных номеров банков и иногда оставляет у «Альфы» разрыв, который нечем закрыть кнопкой).
+    await app.sql`update banker.games set seed = 1, options = options || '{"autoInspection": false}'::jsonb where id = ${gameId}`;
     await card.getByRole('link', { name: 'Открыть игру' }).click();
     await teacher.waitForURL(`**/admin/games/${gameId}`);
     await teacher.getByRole('button', { name: 'Начать игру' }).click();
@@ -180,7 +183,7 @@ maybe('сквозной сценарий занятия: преподавате�
     await alpha.goto(`${app.url}/bank/calendar`);
     const gap = alpha.locator('[data-testid="gap"]').first();
     await gap.waitFor();
-    expect(await gap.innerText()).toMatch(/ОПАСНОСТЬ! \d+-го числа вашему банку не хватит/); // день первого разрыва у стандартных банков немного отличается от запуска к запуску
+    expect(await gap.innerText()).toMatch(/ОПАСНОСТЬ! 21-го числа вашему банку не хватит 96,303 млрд сумов для возврата депозита/); // сценарий закреплён зерном и выключенными проверками, поэтому разрыв каждый раз один и тот же
     // «Альфа» закрывает разрывы по очереди, пока они есть; вариант выбирается кнопкой «Выбрать» на самой странице
     // (межбанковский кредит оформляется на странице рынка, поэтому берём самый дешёвый из выбираемых)
     for (let round = 0; round < 5; round++) {
