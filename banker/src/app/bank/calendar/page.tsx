@@ -29,17 +29,25 @@ function marketLink(o: GapOptionView): string {
 
 function DayCard({ d, today }: { d: CalendarDay; today: number }) {
   const negative = new Decimal(d.closing).lt(0);
+  const title = <>{d.dayLabel}{d.day === today && <span className="muted"> · сегодня</span>}</>;
+  if (d.lines.length === 0) {
+    // день без платежей — одна компактная строка, чтобы месяц не превращался в бесконечный список
+    return (
+      <article className={`day quiet${negative ? ' danger' : ''}`} data-day={d.day}>
+        <div><strong>{title}</strong>{' · '}<span className="muted">Платежей нет.</span>{negative && <> <StatusBadge status="red" word="денег не хватает" /></>}</div>
+        <div className="small num">{`Остаток на конец дня: ${sum(d.closing)}`}</div>
+      </article>
+    );
+  }
   return (
-    <article className={`card day${negative ? ' danger' : ''}${d.lines.length === 0 ? ' quiet' : ''}`} data-day={d.day}>
+    <article className={`card day${negative ? ' danger' : ''}`} data-day={d.day}>
       <div className="row between">
-        <h3>{d.dayLabel}{d.day === today && <span className="muted"> · сегодня</span>}</h3>
+        <h3>{title}</h3>
         {negative && <StatusBadge status="red" word="денег не хватает" />}
       </div>
-      {d.lines.length === 0 ? <p className="muted small">Платежей нет.</p> : (
-        <ul className="flows">
-          {d.lines.map((l, i) => <li key={i} className={`num ${l.direction}`}>{l.text}</li>)}
-        </ul>
-      )}
+      <ul className="flows">
+        {d.lines.map((l, i) => <li key={i} className={`num ${l.direction}`}>{l.text}</li>)}
+      </ul>
       <p className="small num">{`Остаток на конец дня: ${sum(d.closing)}`}</p>
     </article>
   );
@@ -78,12 +86,14 @@ function OptionCard({ o, today, selected, onSelect, onClose, onDone }: {
       </div>
       <p>{o.explain}</p>
       {o.available && (
-        <ul className="flows small">
-          <li>{`Обойдётся примерно в ${sum(o.cost)}${o.approximate ? ' (ориентировочно)' : ''}.`}</li>
-          {o.rate && <li>{`Ставка — ${formatPercent(new Decimal(o.rate))} годовых${o.approximate ? ', ориентировочно: точную покажет рынок' : ''}.`}</li>}
-          {o.termDays > 0 && o.kind !== 'cut_lending' && <li>{`Срок — ${o.termDays} ${plural(o.termDays, 'день', 'дня', 'дней')}.`}</li>}
-          <li>{`Прогноз прибыли к концу игры после этого решения: ${sum(o.profitAfter)}.`}</li>
-        </ul>
+        <>
+          <p className="small">
+            <strong>{`Обойдётся примерно в ${sum(o.cost)}${o.approximate ? ' (ориентировочно)' : ''}`}</strong>
+            {o.rate ? ` · ставка ${formatPercent(new Decimal(o.rate))} годовых` : ''}
+            {o.termDays > 0 && o.kind !== 'cut_lending' ? ` · на ${o.termDays} ${plural(o.termDays, 'день', 'дня', 'дней')}` : ''}
+          </p>
+          <p className="small muted">{`Прогноз прибыли к концу игры после этого решения: ${sum(o.profitAfter)}.`}</p>
+        </>
       )}
       {!o.available && <p className="muted small">{o.unavailableReason}</p>}
       {o.available && o.input && !selected && <div><button type="button" className="btn primary" onClick={onSelect}>Выбрать</button></div>}

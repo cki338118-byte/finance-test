@@ -147,6 +147,23 @@ describe('нормативы при закрытии дня', () => {
     expectBalanced(b);
   });
 
+  test('если администратор обнулил штрафы, новость не говорит «Штраф 0 сумов», а объясняет нарушение', () => {
+    const zero = { fine: { fixed: '0', pct: '0' } };
+    const c = makeCtx({ borrowers: [borrower], config: testConfig({ norms: { reserve: zero, car: zero, lcr: zero, nsfr: zero, hqla: zero, largeExposure: zero } }) });
+    const b = makeBank(c, { cash: BN(30) });
+    openLiability(b, c, { kind: 'deposit_retail', amount: BN(1000), rate: D('0.16'), termDays: 60 });
+    openLoan(b, c, { borrowerId: 'br1', loanType: 'corporate', amount: BN(1000), rate: D('0.22'), termDays: 60, collateral: 'none', paymentMode: 'at_maturity', rating: 'B' });
+    const r = closeDayForBank(b, c);
+    expect(r.violations.length).toBeGreaterThan(0);
+    expect(r.fines.isZero()).toBe(true);
+    const texts = b.pending.newsNew.map((n) => n.text);
+    expect(texts.length).toBeGreaterThan(0);
+    for (const t of texts) {
+      expect(t).not.toMatch(/Штраф 0 сумов/);
+      expect(t).toContain('Штраф не назначен');
+    }
+  });
+
   test('если нарушений нет — ни штрафов, ни записей', () => {
     const c = makeCtx({ borrowers: [borrower], config: testConfig() });
     const b = makeBank(c, { cash: BN(100) });

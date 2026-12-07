@@ -153,7 +153,7 @@ h4.plain { font-size: 1rem; margin: 0 0 6px; }
 }
 .help-panel p { margin: 4px 0 0; }
 
-.tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--border); margin-bottom: 14px; overflow-x: auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px 6px; border-bottom: 2px solid var(--border); margin-bottom: 14px; }
 .tab {
   appearance: none; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600;
   padding: 12px 16px; cursor: pointer; min-height: 46px; border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap;
@@ -255,7 +255,13 @@ details.norm-impact ul { margin: 8px 0 0; padding-left: 20px; }
 /* ---- календарь денег ---- */
 .chart-negzone { fill: var(--red-bg); }
 .card.day.danger { border-color: var(--red); background: var(--red-bg); }
-.card.day.quiet { background: var(--surface-2); box-shadow: none; }
+.day.quiet {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px;
+  padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.day.quiet.danger { background: var(--red-bg); border-color: var(--red); }
+ul.changes { list-style: none; margin: 0; padding: 0; }
+ul.changes li { padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .card.day h3 { margin: 0; }
 .flows .in { color: var(--green); }
 .flows .out { color: var(--text); }
@@ -286,5 +292,6 @@ dl.glossary dd { margin: 2px 0 0; }
 .rules li { margin-bottom: 8px; overflow-wrap: anywhere; }
 
 /* ---- доступность ---- */
+@media (max-width: 560px) { .tab { padding: 10px 10px; } }
 ::placeholder { color: var(--muted); opacity: 1; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }

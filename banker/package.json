@@ -11,7 +11,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:ui": "next build && vitest run tests/ui"
+    "test:ui": "next build && vitest run tests/ui",
+    "dev:seed": "tsx scripts/dev-seed.ts",
+    "screenshots": "next build && BANKER_SCREENSHOTS=1 vitest run tests/ui/journey.test.ts"
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
@@ -25,6 +27,7 @@
     "@types/node": "^22.10.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.0",
     "vitest": "^2.1.8"
   },

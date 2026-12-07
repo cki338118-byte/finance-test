@@ -35,16 +35,13 @@ export function PreviewCard({ preview, onConfirm, onCancel, busy = false, confir
       ))}
       {preview.ok && (
         <>
-          <div className="table-wrap">
-            <table className="table">
-              <caption className="sr-only">Что изменится</caption>
-              <thead><tr><th scope="col">Что изменится</th><th scope="col">Было</th><th scope="col">Станет</th></tr></thead>
-              <tbody>
-                {rows.map(([name, before, after]) => (
-                  <tr key={name}><th scope="row">{name}</th><td className="num">{sum(before)}</td><td className="num">{sum(after)}</td></tr>
-                ))}
-              </tbody>
-            </table>
+          <div>
+            <h4 className="plain">Что изменится</h4>
+            <ul className="changes" data-testid="preview-changes">
+              {rows.map(([name, before, after]) => (
+                <li key={name}><strong>{name}:</strong> <span className="num">{`было ${sum(before)} → станет ${sum(after)}`}</span></li>
+              ))}
+            </ul>
           </div>
           {broken.map((n) => (
             <div key={n.key} className={`alert ${n.newViolation ? 'danger' : 'warn'}`}>

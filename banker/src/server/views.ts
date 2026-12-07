@@ -232,19 +232,19 @@ const sign = (direction: 'in' | 'out') => (direction === 'in' ? '+' : '−');
 function gapOptionExplain(o: GapOption, label: string): string {
   if (!o.available) return o.unavailableReason ?? 'Этот вариант сейчас недоступен.';
   const days_ = days(o.termDays);
+  // сколько это стоит — показывает отдельная строка карточки, здесь только что нужно сделать
   switch (o.kind) {
     case 'interbank':
-      return `Провести ${label}: взять в долг ${formatSum(o.amount)} на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых. `
-        + `${o.approximate ? 'Ставка ориентировочная — точную покажет межбанковский рынок. ' : ''}Проценты обойдутся примерно в ${formatSum(o.cost)}.`;
+      return `Провести ${label}: взять в долг ${formatSum(o.amount)} на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых.`
+        + `${o.approximate ? ' Ставка ориентировочная — точную покажет межбанковский рынок.' : ''}`;
     case 'repo':
-      return `Провести ${label}: получить ${formatSum(o.amount)} на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых под залог облигаций. Проценты — ${formatSum(o.cost)}.`;
+      return `Провести ${label}: получить ${formatSum(o.amount)} на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых под залог облигаций.`;
     case 'sell_bonds':
-      return `Провести ${label}: продать облигации, чтобы получить ${formatSum(o.amount)}. Потеря на продаже и недополученный доход по облигациям — около ${formatSum(o.cost)}.`;
+      return `Провести ${label}: продать облигации, чтобы получить ${formatSum(o.amount)}. Часть дохода по ним будет потеряна: продажа идёт со спредом, а доход за оставшийся срок банк уже не получит.`;
     case 'extend_deposit':
-      return `Провести ${label}, когда депозит должен вернуться: договориться о продлении ${formatSum(o.amount)} ещё на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых. `
-        + `Деньги платить не придётся, дополнительные проценты — ${formatSum(o.cost)}.`;
+      return `Провести ${label}, когда депозит должен вернуться: договориться о продлении ${formatSum(o.amount)} ещё на ${days_} под ${o.rate ? formatPercent(o.rate) : '—'} годовых. Деньги платить не придётся.`;
     case 'cut_lending':
-      return `Не выдавайте новые кредиты до ${label}: оставшиеся деньги закроют нехватку. Упущенный доход — около ${formatSum(o.cost)}. Это совет, а не кнопка.`;
+      return `Не выдавайте новые кредиты до ${label}: оставшиеся деньги закроют нехватку. Это совет, а не кнопка.`;
   }
 }
 

@@ -87,7 +87,7 @@ export function closeDayForBank(bank: BankState, ctx: GameContext): DayCloseResu
       day, kind: 'fine_norm', memo: `Штраф: ${n.label}`,
       lines: [{ account: 'EXP_FINES', amount: fine }, { account: 'CASH', amount: fine.neg() }],
     }, ctx);
-    pushNews(bank, ctx, 'fine', `Штраф ${formatSum(fine)}. ${n.message}`);
+    pushNews(bank, ctx, 'fine', fine.gt(0) ? `Штраф ${formatSum(fine)}. ${n.message}` : `Нарушение норматива: ${n.message} Штраф не назначен.`);
   }
   // штрафы сами могли увести деньги в минус — покрываем без дополнительного штрафа
   const second = coverShortfall(bank, ctx, ZERO, false);

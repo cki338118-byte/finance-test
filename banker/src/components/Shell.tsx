@@ -45,7 +45,9 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const notice =
     me.bank.status === 'revoked' ? { cls: 'danger', text: 'Лицензия банка отозвана. Операции остановлены.' }
-      : me.game.status === 'paused' ? { cls: 'warn', text: 'Игра на паузе: операции временно недоступны.' }
+      : me.game.status === 'paused' && me.game.day > me.game.totalDays
+        ? { cls: 'info', text: `Все ${me.game.totalDays} дней игры пройдены, операции закрыты. Преподаватель подводит итоги — результат на странице «Рейтинг».` }
+        : me.game.status === 'paused' ? { cls: 'warn', text: 'Игра на паузе: операции временно недоступны.' }
         : me.game.status === 'draft' ? { cls: 'info', text: 'Игра ещё не началась. Дождитесь, пока преподаватель её запустит.' }
           : me.game.status === 'finished' ? { cls: 'info', text: 'Игра завершена. Итоги — на странице «Рейтинг».' }
             : null;

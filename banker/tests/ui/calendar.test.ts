@@ -87,6 +87,9 @@ maybe('календарь денег', () => {
     expect(await empty.first().getAttribute('class')).not.toContain('danger');
     expect(await page.locator('svg[role="img"]').count()).toBe(1);
     expect(await page.locator('[data-negative="true"]').count()).toBe(0);
+    // день без платежей — одна компактная строка, а не большая карточка
+    const box = await empty.first().boundingBox();
+    expect(box!.height).toBeLessThan(90);
   });
 
   test('сценарий из ТЗ: строки платежей со знаком, остаток на конец дня, график с красной зоной', async () => {
@@ -159,5 +162,10 @@ maybe('календарь денег', () => {
     const page = await app.newPage({ width: 375, height: 800 });
     await login(page, 'Здоровый');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // все четыре переключателя периода целиком видны на экране (раньше последний обрезался: «До ко…»)
+    for (const box of await page.getByRole('tab').evaluateAll((els: Element[]) => els.map((e) => e.getBoundingClientRect()))) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(375);
+    }
   });
 });

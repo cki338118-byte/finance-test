@@ -110,6 +110,18 @@ maybe('общие компоненты (страница /dev/components)', () =
     expect(await card.innerText()).toContain('Сегодня можно привлечь ещё не больше');
   });
 
+  test('PreviewCard на ширине 375 px: «Что изменится» — читаемые строки «было → станет», без вертикальных обрубков чисел', async () => {
+    const page = await app.newPage({ width: 375, height: 800 });
+    await page.goto(`${app.url}/dev/components`);
+    const items = page.locator('#preview-demo [data-testid="preview-changes"] li');
+    expect(await items.count()).toBe(4);
+    expect(await items.first().innerText()).toMatch(/^Деньги: было 100 млрд сумов → станет 300 млрд сумов$/);
+    for (const box of await items.evaluateAll((els: Element[]) => els.map((e) => e.getBoundingClientRect()))) {
+      expect(box.height).toBeLessThan(70); // одна-две строки, а не столбик из слов
+      expect(box.width).toBeGreaterThan(250);
+    }
+  });
+
   test('KpiCard, Warnings, Tabs, Toast, Chart', async () => {
     const page = await app.newPage();
     await page.goto(`${app.url}/dev/components`);
