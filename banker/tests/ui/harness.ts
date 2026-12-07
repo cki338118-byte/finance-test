@@ -71,7 +71,7 @@ export async function startApp(opts: { env?: Record<string, string> } = {}): Pro
       const ctx = await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 800 }, colorScheme: o.dark ? 'dark' : 'light', locale: 'ru-RU' });
       contexts.push(ctx);
       const page = await ctx.newPage();
-      page.setDefaultTimeout(15_000);
+      page.setDefaultTimeout(30_000); // при полном параллельном прогоне (4 процессора, десятки браузерных файлов) 15 с иногда не хватало
       return page;
     },
     async stop() {
