@@ -21,6 +21,7 @@ export function PreviewCard({ preview, onConfirm, onCancel, busy = false, confir
   const rows: [string, string, string][] = [
     ['Деньги', preview.before.cash, preview.after.cash],
     ['Свободные деньги', preview.before.freeCash, preview.after.freeCash],
+    ['Обязательный резерв', preview.before.reserveRequired, preview.after.reserveRequired],
     ['Прибыль за месяц', preview.before.monthProfit, preview.after.monthProfit],
   ];
   const labelOf = (key: string) => preview.after.norms.find((n) => n.key === key)?.label ?? key;
