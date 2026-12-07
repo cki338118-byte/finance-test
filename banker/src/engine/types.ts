@@ -1,4 +1,5 @@
 import type Decimal from 'decimal.js';
+import type { GameOptions } from './gameOptions';
 
 export type Day = number;
 export type Rating = 'A' | 'B' | 'C' | 'D';
@@ -148,6 +149,8 @@ export interface GameContext {
   gameId: string; day: Day; totalDays: number;
   status: 'draft' | 'running' | 'paused' | 'finished';
   config: GameConfig; market: MarketState; fxRate: Decimal;
+  /** Параметры игры: случайные дефолты, автопроверки, показ рейтинга. */
+  options: GameOptions;
   borrowers: Borrower[]; borrowerUsage: Record<string, Decimal>;
   seed: number; newId: () => string;
 }

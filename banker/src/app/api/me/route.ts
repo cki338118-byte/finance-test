@@ -14,6 +14,7 @@ export const GET = withBank(async ({ bankId, gameId, sql }) => {
       id: gameId, name: g.name as string, status: ctx.status, day: ctx.day, totalDays: ctx.totalDays,
       daysLeft: Math.max(0, ctx.totalDays - ctx.day + 1), daysInMonth: ctx.config.daysInMonth,
       lessonEnd: g.lesson_end ? new Date(g.lesson_end as string).toISOString() : null,
+      showRating: ctx.options.showRating,
     },
   };
   return json(body);

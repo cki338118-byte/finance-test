@@ -4,6 +4,7 @@ import { defaultConfig, mergeConfig } from '../src/engine/config';
 import { balanceSheet, createBank, drainPending, postEntry } from '../src/engine/ledger';
 import { D, ZERO } from '../src/engine/money';
 import { bondPrice, buyBond, govYield } from '../src/engine/assets';
+import { defaultOptions } from '../src/engine/gameOptions';
 import { reconcile } from '../src/engine/reconcile';
 import type { BankState, GameConfig, GameContext } from '../src/engine/types';
 
@@ -36,6 +37,7 @@ export function makeCtx(over: Partial<GameContext> = {}): GameContext {
     config: testConfig(),
     market: { baseShift: D(0), crisis: false, depositCapacityFactor: D(1) },
     fxRate: D(12000),
+    options: defaultOptions(),
     borrowers: [],
     borrowerUsage: {},
     seed: 1,

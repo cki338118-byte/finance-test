@@ -14,7 +14,10 @@ export default function RatingPage() {
       <h1>Рейтинг</h1>
       <p className="muted">Команды по чистой прибыли за игру. Взносы акционеров в прибыль не входят; банки без лицензии в зачёт не идут.</p>
       {loading && <p className="muted" role="status">Загружаем данные…</p>}
-      {!data && !loading && (
+      {!data && !loading && error?.code === 'rating_hidden' && (
+        <div className="card soft"><p>{error.message}</p><p className="muted small">Итоги появятся, когда преподаватель откроет рейтинг или закроет игру.</p></div>
+      )}
+      {!data && !loading && error?.code !== 'rating_hidden' && (
         <div className="card stack">
           <div className="alert danger" role="alert"><span aria-hidden="true">✕ </span>{error?.message ?? 'Не удалось загрузить данные.'}</div>
           <div><button type="button" className="btn primary" onClick={reload}>Повторить</button></div>

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { defaultConfig, mergeConfig } from '../engine/config';
+import { defaultOptions, mergeOptions } from '../engine/gameOptions';
 import { drainPending, emptyPending } from '../engine/ledger';
 import { D } from '../engine/money';
 import type {
@@ -38,7 +39,7 @@ export async function loadGame(q: Sql, gameId: string, opts: { lock?: 'share' | 
     gameId, day: g.current_day, totalDays: g.total_days, status: g.status,
     config: mergeConfig(defaultConfig(), g.config), fxRate: dec(g.fx_rate),
     market: { baseShift: dec(g.market.baseShift), crisis: !!g.market.crisis, depositCapacityFactor: dec(g.market.depositCapacityFactor) },
-    borrowers, borrowerUsage, seed: g.seed, newId: randomUUID,
+    options: mergeOptions(defaultOptions(), g.options), borrowers, borrowerUsage, seed: g.seed, newId: randomUUID,
   };
 }
 

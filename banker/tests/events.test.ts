@@ -279,6 +279,16 @@ describe('проверка регулятора', () => {
     expect(autoInspection(healthy, c)).toBe(false);
   });
 
+  test('параметр игры «автопроверки» выключен — внеплановой проверки при закрытии дня нет, остальное работает', () => {
+    const { b, c } = violating();
+    c.config.inspection.autoProbability = D(1);
+    c.options = { ...c.options, autoInspection: false };
+    closeDayForGame([b], c);
+    expect(b.violations.some((v) => v.reason.includes('Внеплановая проверка'))).toBe(false);
+    expect(b.violations.length).toBeGreaterThan(0); // обычные штрафы за нарушения идут как раньше
+    expectBalanced(b);
+  });
+
   test('при закрытии дня автопроверка добавляет внеплановые штрафы', () => {
     const { b, c } = violating();
     c.config.inspection.autoProbability = D(1);

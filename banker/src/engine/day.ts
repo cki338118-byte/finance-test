@@ -120,7 +120,7 @@ export function closeDayForGame(banks: BankState[], ctx: GameContext): Record<st
   const results: Record<string, DayCloseResult> = {};
   for (const b of ordered) results[b.id] = closeDayForBank(b, ctx);
   for (const b of ordered) {
-    if (b.status === 'active' && autoInspection(b, ctx)) applyEvent([b], ctx, { type: 'inspection', bankIds: [b.id] });
+    if (ctx.options.autoInspection && b.status === 'active' && autoInspection(b, ctx)) applyEvent([b], ctx, { type: 'inspection', bankIds: [b.id] });
   }
   for (const b of ordered) {
     if (b.status !== 'active') continue;

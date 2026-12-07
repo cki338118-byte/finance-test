@@ -20,6 +20,8 @@ create table if not exists banker.games (
   created_at    timestamptz not null default now()
 );
 
+alter table banker.games add column if not exists options jsonb not null default '{}'::jsonb;  -- параметры игры (случайные дефолты, автопроверки, рейтинг)
+
 create table if not exists banker.banks (
   id                uuid primary key default gen_random_uuid(),
   game_id           uuid not null references banker.games(id) on delete cascade,

@@ -11,6 +11,8 @@ export interface MeResponse {
   game: {
     id: string; name: string; status: 'draft' | 'running' | 'paused' | 'finished';
     day: number; totalDays: number; daysLeft: number; daysInMonth: number; lessonEnd: string | null;
+    /** Показывает ли преподаватель рейтинг игрокам. */
+    showRating: boolean;
   };
 }
 

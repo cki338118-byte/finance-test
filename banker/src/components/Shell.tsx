@@ -56,7 +56,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <MeContext.Provider value={me}>
       <TopBar me={me} menuOpen={menu} onMenu={() => setMenu((m) => !m)} />
       <nav id="main-nav" className={`mainnav${menu ? ' open' : ''}`} aria-label="Разделы">
-        {NAV.map((n) => {
+        {NAV.filter((n) => n.href !== '/bank/rating' || me.game.showRating).map((n) => {
           const active = n.href === '/bank' ? path === '/bank' : path.startsWith(n.href);
           return (
             <Link key={n.href} href={n.href} aria-current={active ? 'page' : undefined} className={active ? 'active' : undefined}>{n.label}</Link>
