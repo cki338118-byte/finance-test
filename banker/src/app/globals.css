@@ -322,3 +322,13 @@ button.sort { appearance: none; border: 0; background: transparent; color: inher
 button.sort:hover { color: var(--accent); }
 .choice input[role='switch'] { width: 44px; height: 24px; }
 .row.nowrap > input[type='text'] { min-width: 0; }
+
+/* ---- разделы игры и настройки ---- */
+.subnav { display: flex; flex-wrap: wrap; gap: 6px; }
+.subnav a { text-decoration: none; color: var(--text); font-weight: 600; padding: 10px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); min-height: 44px; display: inline-flex; align-items: center; }
+.subnav a:hover { border-color: var(--accent); }
+.subnav a.active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.setting label { overflow-wrap: anywhere; }
+.setting .row.nowrap > input, .setting .row.nowrap > select { min-width: 0; }
+select { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 11px 12px; min-height: 46px; }
+.sticky-bar { position: sticky; top: 0; z-index: 5; }

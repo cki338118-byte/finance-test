@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { AddTeamForm } from '@/components/admin/AddTeamForm';
 import { BanksTable } from '@/components/admin/BanksTable';
 import { GameControls } from '@/components/admin/GameControls';
+import { GameNav } from '@/components/admin/GameNav';
 import { LessonPanel } from '@/components/admin/LessonPanel';
 import { PasswordsCard, type PasswordRow } from '@/components/admin/PasswordsCard';
 import { Ranking } from '@/components/admin/Ranking';
@@ -46,6 +47,7 @@ export default function AdminGamePage() {
         <p className="muted">{`День ${Math.min(game.day, game.totalDays)} из ${game.totalDays} · ${game.teams} ${plural(game.teams, 'команда', 'команды', 'команд')}`}</p>
         {error && <div className="alert warn" role="status">Нет связи с сервером: показаны прежние данные.</div>}
       </header>
+      <GameNav gameId={game.id} current="panel" />
 
       {passwords && (
         <PasswordsCard title={passwords.title} rows={passwords.rows} onClose={() => setPasswords(null)} />
