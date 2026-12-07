@@ -1,0 +1,59 @@
+/** Клиент API для браузера: единый разбор ошибок, переход на вход при 401, ключи идемпотентности. */
+
+export interface BlockerInfo { code: string; message: string }
+
+export class ApiFailure extends Error {
+  constructor(public status: number, public code: string, message: string, public blockers?: BlockerInfo[]) {
+    super(message);
+    this.name = 'ApiFailure';
+  }
+}
+
+const defaultUnauthorized = (): void => {
+  if (typeof window !== 'undefined' && window.location.pathname !== '/') window.location.assign('/');
+};
+let onUnauthorized: () => void = defaultUnauthorized;
+
+/** Для тестов и нестандартных страниц; null возвращает переход на вход по умолчанию. */
+export function setUnauthorizedHandler(h: (() => void) | null): void {
+  onUnauthorized = h ?? defaultUnauthorized;
+}
+
+const NETWORK_MESSAGE = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.';
+const GENERIC_MESSAGE = 'Что-то пошло не так. Попробуйте ещё раз.';
+
+export async function api<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+  const method = init.method ?? 'GET';
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: method === 'POST' ? { 'content-type': 'application/json' } : {},
+      body: method === 'POST' ? JSON.stringify(init.body ?? {}) : undefined,
+    });
+  } catch {
+    throw new ApiFailure(0, 'network', NETWORK_MESSAGE);
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* не JSON: страница ошибки прокси */ }
+  if (res.ok) {
+    if (data === null) throw new ApiFailure(res.status, 'bad_response', GENERIC_MESSAGE);
+    return data as T;
+  }
+  const body = (data ?? {}) as { error?: { code?: string; message?: string }; blockers?: BlockerInfo[] };
+  const message = typeof body.error?.message === 'string' ? body.error.message : GENERIC_MESSAGE;
+  if (res.status === 401) onUnauthorized();
+  throw new ApiFailure(res.status, body.error?.code ?? 'error', message, Array.isArray(body.blockers) ? body.blockers : undefined);
+}
+
+/** Новый ключ идемпотентности: на каждое осознанное действие игрока — один ключ, повторы запроса его не меняют. */
+export function newKey(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === 'function') c.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return 'k' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
