@@ -147,6 +147,22 @@ function staticBlockers(bank: BankState, ctx: GameContext, input: OperationInput
   }
 }
 
+/**
+ * Отклонить предложение крупного вкладчика. Деньги и календарь не меняются; принять отклонённое предложение уже нельзя.
+ * Банк при отказе не меняется.
+ */
+export function declineOffer(
+  bank: BankState, ctx: GameContext, offerId: string,
+): { ok: true } | { ok: false; blockers: Blocker[] } {
+  if (ctx.status !== 'running') return { ok: false, blockers: [{ code: 'game_not_running', message: msg.gameNotRunning(ctx.status) }] };
+  const offer = bank.offers.find((o) => o.id === offerId);
+  if (!offer) return { ok: false, blockers: [{ code: 'offer_not_found', message: msg.offerNotFound() }] };
+  if (offer.status !== 'open') return { ok: false, blockers: [{ code: 'offer_not_open', message: msg.offerNotOpen() }] };
+  offer.status = 'declined';
+  bank.pending.offersTouched.add(offer.id);
+  return { ok: true };
+}
+
 /** Сколько ещё акционеры могут внести в капитал: лимит (доля стартового капитала) минус уже внесённое. */
 export function capitalInjectionLeft(bank: BankState, ctx: GameContext): Decimal {
   const initial = balanceOf(bank, 'CAPITAL_PAID').minus(bank.capitalInjected);

@@ -166,6 +166,14 @@ export function parseCancelInput(json: unknown): Parsed<{ orderId: string }> {
   });
 }
 
+export function parseDeclineInput(json: unknown): Parsed<{ offerId: string }> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
+    only(json, ['offerId']);
+    return { offerId: id(json, 'offerId') };
+  });
+}
+
 const frac = (d: Decimal): string => d.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') || '0';
 
 /** Обратное преобразование: операция движка → JSON в формате входа API (чтобы экран мог отправить готовый вариант решения как есть). */

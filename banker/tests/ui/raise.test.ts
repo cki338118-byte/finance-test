@@ -190,6 +190,29 @@ maybe('страница «Привлечь деньги»', () => {
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="offer"]').length === 0, undefined, { timeout: 12000 });
   });
 
+  test('предложение вкладчика можно отклонить: карточка пропадает у игрока, в базе «declined», двойной клик не даёт ошибки', async () => {
+    await triggerEvent(app.sql, gameId, { type: 'big_depositor', bankId: betaId, amount: BN(40), termDays: 14, rate: D('0.16'), expiresDay: 9 });
+    const page = await app.newPage();
+    await open(page, 'Бета');
+    const offer = page.locator('[data-testid="offer"]');
+    await offer.waitFor();
+    expect(await offer.getByRole('button').allInnerTexts()).toEqual(['Принять', 'Отклонить']);
+    const dealsBefore = await deals(betaId);
+    const [resp] = await Promise.all([
+      page.waitForResponse((r: { url(): string }) => r.url().includes('/api/bank/offers/decline')),
+      offer.getByRole('button', { name: 'Отклонить' }).dblclick(),
+    ]);
+    expect(resp.status()).toBe(200);
+    await offer.waitFor({ state: 'detached' });
+    expect(await page.locator('main [role="alert"]').count()).toBe(0);
+    expect(await deals(betaId)).toBe(dealsBefore);
+    const rows = await app.sql`select status from banker.offers where bank_id = ${betaId} and amount = ${BN(40).toFixed(2)}`;
+    expect(rows.map((r) => r.status)).toEqual(['declined']);
+    await page.goto(`${app.url}/bank`);
+    await page.waitForSelector('[data-kpi]');
+    expect(await page.locator('[data-testid="offer"]').count()).toBe(0);
+  });
+
   test('игра на паузе: понятная причина вместо предпросмотра', async () => {
     const { setPaused } = await import('../../src/server/service');
     const page = await app.newPage();

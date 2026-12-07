@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { InstrumentsResponse, InstrumentView } from '@/lib/api-types';
 import { formatPercent, formatSum } from '@/lib/format';
 import { billionsToSum } from '@/lib/units';
+import { ApiFailure, api } from '@/lib/client/api';
 import { useApi } from '@/lib/client/useApi';
 import { usePreview } from '@/lib/client/usePreview';
 import { AmountField } from '@/components/AmountField';
@@ -43,6 +44,8 @@ export default function RaisePage() {
   const [amount, setAmount] = useState('');
   const [term, setTerm] = useState(30);
   const [fx, setFx] = useState(false);
+  const [offerBusy, setOfferBusy] = useState<string | null>(null);
+  const [offerError, setOfferError] = useState<string | null>(null);
 
   const instrument = sel?.type === 'instrument' ? data?.instruments.find((i) => i.key === sel.key) ?? null : null;
   const offer = sel?.type === 'offer' ? data?.offers.find((o) => o.id === sel.id) ?? null : null;
@@ -70,6 +73,20 @@ export default function RaisePage() {
     setAmount('');
     setFx(false);
     if (i.termMin !== null && i.termMax !== null) setTerm(clamp(i.key === 'repo' ? 7 : 30, i.termMin, i.termMax));
+  }
+  async function declineOfferCard(id: string) {
+    if (offerBusy) return;
+    setOfferBusy(id);
+    setOfferError(null);
+    try {
+      await api('/api/bank/offers/decline', { method: 'POST', body: { offerId: id } });
+      if (sel?.type === 'offer' && sel.id === id) setSel(null);
+      reload();
+    } catch (e) {
+      setOfferError((e as ApiFailure).message);
+    } finally {
+      setOfferBusy(null);
+    }
   }
   function pickOffer(id: string) {
     flow.reset();
@@ -100,11 +117,15 @@ export default function RaisePage() {
       <h1>Привлечь деньги</h1>
       <p className="muted">Выберите, откуда банк возьмёт деньги. Прежде чем что-то произойдёт, вы увидите все условия и сможете отказаться.</p>
 
+      {offerError && <div className="alert danger" role="alert"><span aria-hidden="true">✕ </span>{offerError}</div>}
       {data.offers.map((o) => (
         <div key={o.id} className="card" data-testid="offer">
           <h2>Предложение крупного вкладчика</h2>
           <p>{o.text}</p>
-          <button type="button" className="btn primary" onClick={() => pickOffer(o.id)}>Принять</button>
+          <div className="row">
+            <button type="button" className="btn primary" onClick={() => pickOffer(o.id)}>Принять</button>
+            <button type="button" className="btn" disabled={offerBusy === o.id} onClick={() => declineOfferCard(o.id)}>Отклонить</button>
+          </div>
         </div>
       ))}
 

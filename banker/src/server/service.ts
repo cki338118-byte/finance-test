@@ -6,7 +6,7 @@ import { pickRandomDefaults } from '../engine/randomDefaults';
 import { balanceSheet } from '../engine/ledger';
 import { acceptOrder, reliability, validateOrder, type MarketOrder } from '../engine/market';
 import { D } from '../engine/money';
-import { applyOperation, previewOperation, type OperationPreview } from '../engine/operations';
+import { applyOperation, declineOffer, previewOperation, type OperationPreview } from '../engine/operations';
 import { formatPercent, formatSum } from '../lib/format';
 import { reconcile } from '../engine/reconcile';
 import { createInitialBank, defaultBorrowers } from '../engine/seed';
@@ -345,6 +345,25 @@ export async function takeOrder(
       values (${a.bankId}, ${a.idempotencyKey}, 'take_order', ${tx.json({ orderId: a.orderId, amount: a.amount.toFixed(2) })}, ${tx.json({ status: 'applied' })}, ${ctx.day})`;
     return { status: 'applied' as const };
   }) as Promise<{ status: 'applied' | 'replayed' } | { blockers: Blocker[] }>;
+}
+
+/**
+ * Отклоняет предложение крупного вкладчика одной транзакцией (блокировка банка). Повтор безопасен:
+ * уже отклонённое предложение отвечает так же, как первое нажатие.
+ */
+export async function declineOfferFor(sql: Sql, a: { bankId: string; offerId: string }): Promise<{ status: 'declined' } | { blockers: Blocker[] }> {
+  const gameId = await gameOf(sql, a.bankId);
+  return sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    await loadGame(tx, gameId, { lock: 'share' });
+    const bank = await loadBank(tx, a.bankId, { lock: true });
+    if (bank.offers.find((o) => o.id === a.offerId)?.status === 'declined') return { status: 'declined' as const };
+    const ctx = await loadGame(tx, gameId);
+    const r = declineOffer(bank, ctx, a.offerId);
+    if (!r.ok) return { blockers: r.blockers };
+    await saveBank(tx, bank);
+    return { status: 'declined' as const };
+  }) as Promise<{ status: 'declined' } | { blockers: Blocker[] }>;
 }
 
 /** Открытые заявки игры с названием банка и индикатором его надёжности. */
