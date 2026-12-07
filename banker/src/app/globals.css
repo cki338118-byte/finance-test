@@ -273,3 +273,14 @@ section.alert.danger > h2 { color: var(--red); overflow-wrap: anywhere; }
 ul.plain-list { list-style: none; margin: 0; padding: 0; }
 ul.plain-list li { padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .table tfoot th, .table tfoot td { font-weight: 700; border-top: 2px solid var(--border); }
+
+/* ---- финансы, рейтинг, справка, правила ---- */
+.norm.red { border-color: var(--red); }
+.norm.yellow { border-color: var(--yellow); }
+.norm h3 { margin: 0; }
+tr.mine th, tr.mine td { background: var(--accent-soft); font-weight: 700; }
+dl.glossary { margin: 0; }
+dl.glossary dt { font-weight: 700; margin-top: 12px; }
+dl.glossary dd { margin: 2px 0 0; }
+.rules ul, .rules ol { margin: 0; padding-left: 22px; }
+.rules li { margin-bottom: 8px; overflow-wrap: anywhere; }

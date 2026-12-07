@@ -15,6 +15,7 @@ export const NAV: { href: string; label: string }[] = [
   { href: '/bank/risks', label: 'Риски' },
   { href: '/bank/earnings', label: 'Сколько я зарабатываю' },
   { href: '/bank/finance', label: 'Финансы' },
+  { href: '/bank/history', label: 'История' },
   { href: '/bank/rating', label: 'Рейтинг' },
   { href: '/bank/help', label: 'Справка' },
 ];

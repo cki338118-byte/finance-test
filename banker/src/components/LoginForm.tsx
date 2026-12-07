@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { ApiFailure, api } from '@/lib/client/api';
@@ -45,6 +46,7 @@ export function LoginForm() {
       {error && <div className="alert danger" role="alert"><span aria-hidden="true">✕ </span>{error}</div>}
       <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Входим…' : 'Войти'}</button>
       <button type="button" className="btn link" data-testid="theme-toggle" onClick={() => toggleTheme()}>Сменить тему</button>
+      <p className="small"><Link href="/rules">Как это считается</Link></p>
     </form>
   );
 }
