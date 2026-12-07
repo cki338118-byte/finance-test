@@ -171,7 +171,7 @@ function parse(def: SettingDef, input: string): { ok: true; raw: Raw; shown: Dec
   switch (def.unit) {
     case 'percent': return { ok: true, raw: value.div(100), shown: value };
     case 'billions': return { ok: true, raw: value.times(BILLION), shown: value };
-    default: return { ok: true, raw: Number(norm), shown: value };
+    default: return { ok: true, raw: Number(norm), shown: value }; // float-ok: целое число дней или штук, не деньги
   }
 }
 
