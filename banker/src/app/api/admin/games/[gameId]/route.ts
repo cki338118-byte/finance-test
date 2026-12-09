@@ -1,7 +1,8 @@
 import type { AdminGameResponse } from '@/lib/admin-types';
-import { getGameRow } from '@/server/admin';
+import { deleteGame, getGameRow } from '@/server/admin';
+import { parseDeleteGame } from '@/server/admin-inputs';
 import { buildAdminBanks } from '@/server/admin-views';
-import { json, withAdmin } from '@/server/http';
+import { json, parsedBody, withAdmin } from '@/server/http';
 import { loadBank, loadGame } from '@/server/persistence';
 import { NotFoundError } from '@/server/service';
 
@@ -16,4 +17,12 @@ export const GET = withAdmin(async ({ sql, params }) => {
   const banks = [];
   for (const r of ids) banks.push(await loadBank(sql, r.id as string));
   return json({ game: { ...game, options: ctx.options }, banks: buildAdminBanks(banks, ctx) } satisfies AdminGameResponse);
+});
+
+/** Удалить игру целиком (необратимо). В теле — название игры ещё раз: {"confirmName": "…"}. */
+export const DELETE = withAdmin(async ({ req, sql, params }) => {
+  const body = await parsedBody(req, parseDeleteGame);
+  if (!body.ok) return body.response;
+  await deleteGame(sql, params.gameId, body.value.confirmName);
+  return json({ deleted: true });
 });

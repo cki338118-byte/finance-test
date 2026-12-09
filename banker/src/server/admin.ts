@@ -40,6 +40,20 @@ export async function getGameRow(sql: Sql, gameId: string): Promise<AdminGameRow
   return rows.length ? gameRow(rows[0]) : null;
 }
 
+/**
+ * Удаляет игру целиком: банки, проводки, сделки, заявки, новости и журнал уходят каскадом.
+ * Название должно совпасть (без учёта крайних пробелов и регистра) — иначе InputError и ничего не меняется.
+ * Сессии команд этой игры перестают действовать: их банков больше нет.
+ */
+export async function deleteGame(sql: Sql, gameId: string, confirmName: string): Promise<void> {
+  const game = await getGameRow(sql, gameId);
+  if (!game) throw new NotFoundError('Игра не найдена.');
+  if (confirmName.trim().toLocaleLowerCase('ru') !== game.name.trim().toLocaleLowerCase('ru')) {
+    throw new InputError(`Название не совпадает. Чтобы удалить игру, введите её название: «${game.name}».`);
+  }
+  await sql`delete from banker.games where id = ${gameId}`;
+}
+
 /** Все игры, свежие сверху. */
 export async function listGames(sql: Sql): Promise<AdminGameRow[]> {
   const rows = await sql`

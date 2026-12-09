@@ -22,7 +22,7 @@ export function setUnauthorizedHandler(h: (() => void) | null): void {
 const NETWORK_MESSAGE = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.';
 const GENERIC_MESSAGE = 'Что-то пошло не так. Попробуйте ещё раз.';
 
-export async function api<T>(path: string, init: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   const method = init.method ?? 'GET';
   let res: Response;
   try {

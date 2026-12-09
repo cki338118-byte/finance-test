@@ -301,3 +301,14 @@ export function parseDemoInput(json: unknown): Parsed<Record<string, never>> {
     return {};
   });
 }
+
+/** Удаление игры: преподаватель вводит название игры ещё раз — защита от случайного нажатия. */
+export function parseDeleteGame(json: unknown): Parsed<{ confirmName: string }> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом {"confirmName": "название игры"}.');
+    only(json, ['confirmName']);
+    const v = json.confirmName;
+    if (typeof v !== 'string' || !v.trim()) return bad('Введите название игры, чтобы подтвердить удаление.');
+    return { confirmName: v.trim() };
+  });
+}
