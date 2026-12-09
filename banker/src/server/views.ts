@@ -17,7 +17,7 @@ import { computeNorms, NORM_LABELS, penaltyFor, requiredReserves } from '../engi
 import { averageFundingRate, capitalInjectionLeft } from '../engine/operations';
 import { solveAllGaps, solveGap, type GapOption } from '../engine/options';
 import { earningsReport } from '../engine/pnl';
-import { fundingQuote } from '../engine/pricing';
+import { fundingQuote, violatedNormsCount } from '../engine/pricing';
 import { assessRisks } from '../engine/risks';
 import type { BankState, Day, GameContext, NormKey } from '../engine/types';
 import { serializeOperationInput } from './inputs';
@@ -87,7 +87,8 @@ const SAMPLE_TERMS = [7, 14, 21, 30, 45, 60];
 export function buildInstruments(bank: BankState, ctx: GameContext): InstrumentsResponse {
   const cfg = ctx.config;
   const t = cfg.limits.terms;
-  const quote = (key: string, term: number | null, fx = false) => fundingQuote(bank, ctx, key, term, fx);
+  const violated = violatedNormsCount(bank, ctx); // одно состояние банка — нормативы считаем один раз на все ставки
+  const quote = (key: string, term: number | null, fx = false) => fundingQuote(bank, ctx, key, term, fx, violated);
   const byTerm = (key: 'deposit_retail' | 'deposit_corp' | 'bond_issue') =>
     SAMPLE_TERMS.filter((x) => x >= t[key].min && x <= t[key].max).map((days) => ({ days, rate: r(quote(key, days).rate) }));
 

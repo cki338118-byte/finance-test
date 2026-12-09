@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 import type { Sql } from './db';
 
@@ -27,6 +27,38 @@ export function verifyPassword(plain: string, stored: string): boolean {
     const expected = Buffer.from(parts[2], 'hex');
     if (salt.length < 8 || expected.length !== KEYLEN) return false;
     const actual = scryptSync(plain.normalize('NFC'), salt, KEYLEN, SCRYPT);
+    return timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+/** scrypt в пуле потоков Node: пока считается хэш (~40 мс), сервер обслуживает другие запросы. Параметры те же. */
+function scryptAsync(plain: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(plain.normalize('NFC'), salt, KEYLEN, SCRYPT, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+}
+
+/** То же, что hashPassword, но не останавливает сервер на время вычисления (вход и создание команд). */
+export async function hashPasswordAsync(plain: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(plain, salt);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+/** То же, что verifyPassword (постоянное время, повреждённый хэш — «неверно»), но без остановки сервера. */
+export async function verifyPasswordAsync(plain: string, stored: string): Promise<boolean> {
+  try {
+    const parts = stored.split('$');
+    if (parts.length !== 3 || parts[0] !== 'scrypt' || !/^[0-9a-f]+$/i.test(parts[1]) || !/^[0-9a-f]+$/i.test(parts[2])) return false;
+    const salt = Buffer.from(parts[1], 'hex');
+    const expected = Buffer.from(parts[2], 'hex');
+    if (salt.length < 8 || expected.length !== KEYLEN) return false;
+    const actual = await scryptAsync(plain, salt);
     return timingSafeEqual(actual, expected);
   } catch {
     return false;
@@ -154,7 +186,7 @@ export async function findBankForLogin(
   const lower = (s: string) => s.trim().toLocaleLowerCase('ru');
   const wanted = lower(team);
   if (!wanted || !password) {
-    verifyPassword(password, DUMMY);
+    await verifyPasswordAsync(password, DUMMY);
     return null;
   }
   const rows = await sql`
@@ -164,11 +196,11 @@ export async function findBankForLogin(
     order by g.created_at desc, b.created_at desc`;
   const candidates = rows.filter((r) => lower(r.name as string) === wanted);
   if (!candidates.length) {
-    verifyPassword(password, DUMMY);
+    await verifyPasswordAsync(password, DUMMY);
     return null;
   }
   for (const r of candidates) {
-    if (verifyPassword(password, r.password_hash as string)) {
+    if (await verifyPasswordAsync(password, r.password_hash as string)) {
       return { bankId: r.id as string, gameId: r.game_id as string, name: r.name as string, epoch: r.session_epoch as number };
     }
   }

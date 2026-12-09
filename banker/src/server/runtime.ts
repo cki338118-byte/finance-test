@@ -10,7 +10,7 @@ export function getSql(): Sql {
   if (!url) throw new Error('Не задана переменная окружения DATABASE_URL');
   let sql = cache.pools.get(url);
   if (!sql) {
-    sql = createSql(url, { max: 4 });
+    sql = createSql(url, { max: 10 });
     cache.pools.set(url, sql);
   }
   return sql;

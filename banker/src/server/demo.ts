@@ -4,7 +4,7 @@ import type { GameEvent } from '../engine/events';
 import { BN, D } from '../engine/money';
 import type { InterestMode, OperationInput } from '../engine/types';
 import { generatePassword, setGameOptions } from './admin';
-import { hashPassword } from './auth';
+import { hashPasswordAsync } from './auth';
 import type { Sql } from './db';
 import { loadBank, loadGame } from './persistence';
 import { InputError, addBank, closeDay, commitOp, createGame, placeOrder, startGame, takeOrder, triggerEvent } from './service';
@@ -183,7 +183,7 @@ export async function createDemoGame(sql: Sql, o: { name?: string; stopDay?: num
     const banks = {} as Record<DemoKey, string>;
     for (const t of DEMO_TEAMS) {
       const password = generatePassword();
-      const { bankId } = await addBank(sql, gameId, { name: t.name, passwordHash: hashPassword(password) });
+      const { bankId } = await addBank(sql, gameId, { name: t.name, passwordHash: await hashPasswordAsync(password) });
       banks[t.key] = bankId;
       teams.push({ bankId, name: t.name, style: t.style, password });
     }

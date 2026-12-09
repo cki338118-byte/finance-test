@@ -20,6 +20,11 @@ export function baseRate(instrument: string, termDays: number | null, fx: boolea
   }
 }
 
+/** Сколько нормативов банк сейчас нарушает (каждый — надбавка к цене привлечения). */
+export function violatedNormsCount(bank: BankState, ctx: GameContext): number {
+  return computeNorms(bank, ctx).filter((n) => !n.ok).length;
+}
+
 /**
  * Цена привлечения для банка: базовая ставка + сдвиг рынка + надбавка за каждый нарушенный норматив
  * («вкладчики требуют больше»; РЕПО обеспечено залогом, надбавки нет) и остаток дневного лимита.
@@ -30,11 +35,13 @@ export function fundingQuote(
   instrument: string,
   termDays: number | null,
   fx: boolean,
+  /** Число нарушенных нормативов, если уже посчитано (страница ставок спрашивает много цен подряд для одного состояния). */
+  violatedNorms?: number,
 ): { rate: Decimal; limitLeftToday: Decimal | null } {
   const cfg = ctx.config;
   let rate = baseRate(instrument, termDays, fx, cfg).plus(ctx.market.baseShift);
   if (instrument !== 'repo') {
-    const violated = computeNorms(bank, ctx).filter((n) => !n.ok).length;
+    const violated = violatedNorms ?? violatedNormsCount(bank, ctx);
     rate = rate.plus(cfg.rates.violationPremium.times(violated));
   }
   const dailyMax = cfg.limits.dailyRaise[instrument];

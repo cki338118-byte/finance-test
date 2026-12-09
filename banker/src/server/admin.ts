@@ -6,7 +6,7 @@ import { D } from '../engine/money';
 import type { BorrowerPatch, EventKnown } from './admin-inputs';
 import { describeEvent, kindLabel, kindsOfGroup } from './admin-views';
 import { loadGame } from './persistence';
-import { hashPassword } from './auth';
+import { hashPasswordAsync } from './auth';
 import type { Sql } from './db';
 import { defaultOptions, mergeOptions, type GameOptions } from '../engine/gameOptions';
 import { GameStateError, InputError, NotFoundError, addBank, closeDay, createGame } from './service';
@@ -75,7 +75,7 @@ export async function createGameWithTeams(
     const teams: { bankId: string; name: string; password: string }[] = [];
     for (const name of p.teams) {
       const password = generatePassword();
-      const { bankId } = await addBank(sql, gameId, { name, passwordHash: hashPassword(password) });
+      const { bankId } = await addBank(sql, gameId, { name, passwordHash: await hashPasswordAsync(password) });
       teams.push({ bankId, name, password });
     }
     return { gameId, teams };
@@ -96,7 +96,7 @@ export async function addTeam(sql: Sql, gameId: string, name: string): Promise<{
     throw new GameStateError('Команда с таким названием уже есть в этой игре.');
   }
   const password = generatePassword();
-  const { bankId } = await addBank(sql, gameId, { name, passwordHash: hashPassword(password) });
+  const { bankId } = await addBank(sql, gameId, { name, passwordHash: await hashPasswordAsync(password) });
   return { bankId, name, password };
 }
 
@@ -104,7 +104,7 @@ export async function addTeam(sql: Sql, gameId: string, name: string): Promise<{
 export async function resetTeamPassword(sql: Sql, bankId: string): Promise<{ password: string }> {
   if (!isUuid(bankId)) throw new NotFoundError('Команда не найдена.');
   const password = generatePassword();
-  const rows = await sql`update banker.banks set password_hash = ${hashPassword(password)}, session_epoch = session_epoch + 1 where id = ${bankId} returning id`;
+  const rows = await sql`update banker.banks set password_hash = ${await hashPasswordAsync(password)}, session_epoch = session_epoch + 1 where id = ${bankId} returning id`;
   if (!rows.length) throw new NotFoundError('Команда не найдена.');
   return { password };
 }
@@ -290,14 +290,14 @@ export async function queryJournal(sql: Sql, gameId: string, f: JournalFilter): 
   // стартовые сделки банка (открывающие остатки) — не операции игрока: как и в «Истории» игрока, они относятся к служебным
   const opening = sql`exists (select 1 from banker.deals od where od.id = e.deal_id and od.meta->>'opening' = 'true')`;
   const needle = f.text ? f.text.toLowerCase() : null;
+  // сначала выбираются нужные проводки (все условия — только по проводке и банку), потом суммируются строки лишь этих
+  // limit + 1 проводок, а не всех проводок игры; номер проводки уникален, поэтому строки и порядок — те же
   const rows = await sql`
-    select e.seq::text as seq, e.day, e.bank_id, b.name as bank_name, e.kind, e.memo,
-           coalesce(sum(l.amount) filter (where l.account = 'CASH'), 0)::text as cash,
-           coalesce(sum(l.amount) filter (where l.amount > 0), 0)::text as amount
-    from banker.entries e
-    join banker.banks b on b.id = e.bank_id
-    left join banker.entry_lines l on l.entry_id = e.id
-    where b.game_id = ${gameId}
+    with picked as (
+      select e.id, e.seq, e.day, e.bank_id, b.name as bank_name, e.kind, e.memo
+      from banker.entries e
+      join banker.banks b on b.id = e.bank_id
+      where b.game_id = ${gameId}
       ${f.bankId ? sql`and e.bank_id = ${f.bankId}` : sql``}
       ${listed ? sql`and e.kind = any(${listed as string[]})` : sql``}
       ${group === 'player' ? sql`and not ${opening}` : sql``}
@@ -306,9 +306,16 @@ export async function queryJournal(sql: Sql, gameId: string, f: JournalFilter): 
       ${f.toDay !== undefined ? sql`and e.day <= ${f.toDay}` : sql``}
       ${f.before !== undefined ? sql`and e.seq < ${f.before}` : sql``}
       ${needle ? sql`and position(${needle} in translate(e.memo, ${FOLD_FROM}, ${FOLD_TO})) > 0` : sql``}
-    group by e.seq, e.day, e.bank_id, b.name, e.kind, e.memo
-    order by e.seq desc
-    limit ${limit + 1}`;
+      order by e.seq desc
+      limit ${limit + 1}
+    )
+    select p.seq::text as seq, p.day, p.bank_id, p.bank_name, p.kind, p.memo,
+           coalesce(sum(l.amount) filter (where l.account = 'CASH'), 0)::text as cash,
+           coalesce(sum(l.amount) filter (where l.amount > 0), 0)::text as amount
+    from picked p
+    left join banker.entry_lines l on l.entry_id = p.id
+    group by p.id, p.seq, p.day, p.bank_id, p.bank_name, p.kind, p.memo
+    order by p.seq desc`;
   const page = rows.slice(0, limit).map((r) => {
     const cash = D(r.cash as string);
     return {

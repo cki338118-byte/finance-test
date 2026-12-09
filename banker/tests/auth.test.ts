@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { hashPassword, readSessionToken, sessionCookie, signSession, verifyPassword, verifySession } from '../src/server/auth';
+import { hashPassword, hashPasswordAsync, readSessionToken, sessionCookie, signSession, verifyPassword, verifyPasswordAsync, verifySession } from '../src/server/auth';
 
 const SECRET = 'unit-test-secret-unit-test-secret';
 
@@ -24,6 +24,19 @@ describe('пароли', () => {
     for (const bad of ['', 'x', 'scrypt$', 'scrypt$aa$bb', 'md5$a$b', 'scrypt$zz$zz', 'scrypt$00$' + 'ab'.repeat(10)]) {
       expect(verifyPassword('любой', bad)).toBe(false);
     }
+  });
+  test('асинхронные версии (не держат сервер, пока считается scrypt) совместимы с синхронными в обе стороны', async () => {
+    const a = await hashPasswordAsync('бета-777');
+    expect(a.startsWith('scrypt$')).toBe(true);
+    expect(a).not.toContain('бета');
+    expect(verifyPassword('бета-777', a)).toBe(true);
+    expect(await verifyPasswordAsync('бета-777', hashPassword('бета-777'))).toBe(true);
+    expect(await verifyPasswordAsync('бета-778', a)).toBe(false);
+    expect(await verifyPasswordAsync('', a)).toBe(false);
+    for (const bad of ['', 'x', 'scrypt$', 'scrypt$aa$bb', 'md5$a$b', 'scrypt$zz$zz', 'scrypt$00$' + 'ab'.repeat(10)]) {
+      expect(await verifyPasswordAsync('любой', bad)).toBe(false);
+    }
+    expect(await hashPasswordAsync('бета-777')).not.toBe(a); // соль своя у каждого хэша
   });
 });
 
