@@ -9,6 +9,7 @@ import { loadGame } from './persistence';
 import { hashPasswordAsync } from './auth';
 import type { Sql } from './db';
 import { defaultOptions, mergeOptions, type GameOptions } from '../engine/gameOptions';
+import { BOT_STYLES, isBotStyle, playBots, type BotStyle } from './bot';
 import { GameStateError, InputError, NotFoundError, addBank, closeDay, createGame } from './service';
 
 /** Операции администратора над играми, командами и паролями. Каждая — понятный отказ исключением GameStateError / NotFoundError. */
@@ -100,9 +101,46 @@ export async function addTeam(sql: Sql, gameId: string, name: string): Promise<{
   return { bankId, name, password };
 }
 
+/**
+ * Добавляет бота в игру-черновик: обычный банк со стартовым балансом, которым играют простые правила (src/server/bot.ts).
+ * В игре не больше одного бота. Входа в бот-банк нет: пароль у него «пустой» и не подходит ни к чему.
+ */
+export async function addBot(sql: Sql, gameId: string, style: BotStyle): Promise<{ bankId: string; name: string; style: BotStyle }> {
+  if (!isBotStyle(style)) throw new InputError('Выберите стиль бота из списка.');
+  if (!isUuid(gameId)) throw new NotFoundError('Игра не найдена.');
+  const [g] = await sql`select status from banker.games where id = ${gameId}`;
+  if (!g) throw new NotFoundError('Игра не найдена.');
+  if (g.status !== 'draft') throw new GameStateError('Бота можно добавить только до начала игры.');
+  const rows = await sql`select name, is_bot from banker.banks where game_id = ${gameId}`;
+  if (rows.some((r) => r.is_bot)) throw new GameStateError('В игре уже есть бот: в одной игре он может быть только один.');
+  const name = BOT_STYLES[style].title;
+  if (rows.some((r) => (r.name as string).toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'))) {
+    throw new GameStateError(`Команда «${name}» уже есть в этой игре: переименуйте её или выберите другой стиль бота.`);
+  }
+  const { bankId } = await addBank(sql, gameId, { name, passwordHash: BOT_NO_LOGIN, botStyle: style });
+  return { bankId, name, style };
+}
+
+/** Хэш, который не подходит ни к какому паролю (verifyPassword разбирает только формат scrypt$соль$хэш). */
+const BOT_NO_LOGIN = 'bot$no-login';
+
+/**
+ * Закрывает день так же, как closeDay, но перед этим боты игры проводят свои операции дня. Бот играет только в идущей игре
+ * и только если номер дня верный (иначе закрытие всё равно отклонится); сбой бота день закрыть не мешает.
+ */
+export async function closeDayWithBots(sql: Sql, gameId: string, expectedDay?: number): ReturnType<typeof closeDay> {
+  const [g] = await sql`select status, current_day, total_days from banker.games where id = ${gameId}`;
+  if (g && g.status === 'running' && g.current_day <= g.total_days && (expectedDay === undefined || expectedDay === g.current_day)) {
+    await playBots(sql, gameId);
+  }
+  return closeDay(sql, gameId, expectedDay);
+}
+
 /** Новый пароль команды (показывается один раз). Старый пароль и все прежние входы команды перестают действовать. */
 export async function resetTeamPassword(sql: Sql, bankId: string): Promise<{ password: string }> {
   if (!isUuid(bankId)) throw new NotFoundError('Команда не найдена.');
+  const [own] = await sql`select is_bot from banker.banks where id = ${bankId}`;
+  if (own?.is_bot) throw new GameStateError('У бота нет пароля: он не входит в игру, им играет сервер.');
   const password = generatePassword();
   const rows = await sql`update banker.banks set password_hash = ${await hashPasswordAsync(password)}, session_epoch = session_epoch + 1 where id = ${bankId} returning id`;
   if (!rows.length) throw new NotFoundError('Команда не найдена.');
@@ -135,7 +173,7 @@ export async function advanceBatch(
   while (closedDays.length < maxDays) {
     const g = await read();
     if (g.day >= targetDay || g.day > g.total) break;
-    closedDays.push((await closeDay(sql, gameId, g.day)).closedDay);
+    closedDays.push((await closeDayWithBots(sql, gameId, g.day)).closedDay);
   }
   const end = await read();
   return { closedDays, currentDay: end.day, done: end.day >= targetDay || end.day > end.total };

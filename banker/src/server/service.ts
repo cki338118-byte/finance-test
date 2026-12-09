@@ -35,13 +35,14 @@ export async function createGame(
 }
 
 /** Добавляет банк-команду со стартовым балансом (только пока игра в черновике). */
-export async function addBank(sql: Sql, gameId: string, p: { name: string; passwordHash: string }): Promise<{ bankId: string }> {
+export async function addBank(sql: Sql, gameId: string, p: { name: string; passwordHash: string; botStyle?: string }): Promise<{ bankId: string }> {
   const bankId = randomUUID();
   await sql.begin(async (tx) => {
     const ctx = await loadGame(tx as unknown as Sql, gameId, { lock: 'update' });
     if (ctx.status !== 'draft') throw new Error('Банки можно добавлять только до начала игры');
     const [{ n }] = await tx`select count(*)::int as n from banker.banks where game_id = ${gameId}`;
-    await tx`insert into banker.banks (id, game_id, name, password_hash, variant) values (${bankId}, ${gameId}, ${p.name}, ${p.passwordHash}, ${n % 5})`;
+    await tx`insert into banker.banks (id, game_id, name, password_hash, variant, is_bot, bot_style)
+      values (${bankId}, ${gameId}, ${p.name}, ${p.passwordHash}, ${n % 5}, ${p.botStyle !== undefined}, ${p.botStyle ?? null})`;
     const bank = createInitialBank(ctx, { id: bankId, name: p.name, variant: n % 5 });
     await saveBank(tx as unknown as Sql, bank);
   });

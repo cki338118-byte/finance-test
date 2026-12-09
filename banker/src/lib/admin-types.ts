@@ -19,6 +19,8 @@ export interface AdminBankRow {
   violations: number; fines: string;
   nextGap: { day: number; dayLabel: string; shortfall: string } | null;
   norms: { key: string; label: string; ok: boolean }[];
+  /** Банк ведёт бот (стиль и название); у обычных команд — null. */
+  bot: { style: 'careful' | 'balanced' | 'bold'; title: string } | null;
 }
 
 export interface AdminGameResponse { game: AdminGameRow & { options: GameOptions }; banks: AdminBankRow[] }

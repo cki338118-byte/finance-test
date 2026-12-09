@@ -120,10 +120,11 @@ export function BanksTable({ gameId, banks, onPasswords, onChanged }: {
                 <tr key={b.id} data-testid="bank-row" data-bank-id={b.id}>
                   <th scope="row" data-col="name" className="bank-cell">
                     <div className="bank-name">{b.name}</div>
+                    {b.bot && <span className="badge neutral" data-testid="bot-badge">Бот</span>}
                     {b.status === 'revoked' && <span className="badge red">Лицензия отозвана</span>}
                     <div className="bank-actions">
                       <button type="button" className="btn" aria-label={`Зайти в банк «${b.name}»`} onClick={() => enter(b)}>Зайти в банк</button>
-                      <button type="button" className="btn" aria-label={`Сменить пароль команды «${b.name}»`} onClick={() => setReset(b)}>Сменить пароль</button>
+                      {!b.bot && <button type="button" className="btn" aria-label={`Сменить пароль команды «${b.name}»`} onClick={() => setReset(b)}>Сменить пароль</button>}
                     </div>
                   </th>
                   <td><StatusBadge status={b.traffic} word={b.status === 'revoked' ? 'лицензия отозвана' : undefined} /></td>

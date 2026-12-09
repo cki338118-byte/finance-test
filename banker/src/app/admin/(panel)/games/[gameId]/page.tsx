@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
+import { AddBotCard } from '@/components/admin/AddBotCard';
 import { AddTeamForm } from '@/components/admin/AddTeamForm';
 import { BanksTable } from '@/components/admin/BanksTable';
 import { DeleteGameCard } from '@/components/admin/DeleteGameCard';
@@ -60,6 +61,7 @@ export default function AdminGamePage() {
       {game.status === 'draft' && (
         <AddTeamForm gameId={game.id} existing={banks.map((b) => b.name)} onAdded={(name, password) => { setPasswords({ title: `Пароль команды «${name}»`, rows: [{ name, password }] }); reload(); }} />
       )}
+      {game.status === 'draft' && !banks.some((b) => b.bot) && <AddBotCard gameId={game.id} onAdded={reload} />}
       <DeleteGameCard gameId={game.id} name={game.name} />
     </div>
   );

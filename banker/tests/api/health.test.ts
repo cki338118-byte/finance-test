@@ -78,6 +78,17 @@ maybe('проверка работоспособности /api/health', () => {
     } finally { await closeRuntime(); await closeDb(old); }
   });
 
+  test('схема устарела (нет признака бота в банках): database = да, schema = нет', async () => {
+    const old = await freshDb();
+    try {
+      await old.unsafe('alter table banker.banks drop column is_bot');
+      process.env.DATABASE_URL = urlOf(old);
+      const r = await call();
+      expect(r.status).toBe(503);
+      expect(r.body.checks).toMatchObject({ database: true, schema: false });
+    } finally { await closeRuntime(); await closeDb(old); }
+  });
+
   test('пустая база без схемы: database = да, schema = нет', async () => {
     const empty = await freshDb();
     try {

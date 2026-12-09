@@ -5,6 +5,7 @@ import { D } from '../engine/money';
 import type { JournalFilter, JournalGroup } from '../lib/admin-types';
 import { parseSettingValue, type SettingDef } from '../engine/settings';
 import type { Rating } from '../engine/types';
+import { isBotStyle, type BotStyle } from './bot';
 import { bad, guard, isObj, only, type Parsed } from './inputs';
 
 /** Строгий разбор ввода администратора: лишние поля, не те типы и мусор — понятный русский отказ. */
@@ -47,6 +48,16 @@ export function parseTeamInput(json: unknown): Parsed<{ name: string }> {
     if (!isObj(json)) return bad('Тело запроса должно быть объектом.');
     only(json, ['name']);
     return { name: teamName(json.name) };
+  });
+}
+
+/** Добавить бота: стиль из списка (осторожный, взвешенный, смелый). */
+export function parseBotInput(json: unknown): Parsed<{ style: BotStyle }> {
+  return guard(() => {
+    if (!isObj(json)) return bad('Тело запроса должно быть объектом {"style": "careful" | "balanced" | "bold"}.');
+    only(json, ['style']);
+    if (!isBotStyle(json.style)) return bad('Выберите стиль бота: «Осторожный», «Взвешенный» или «Смелый».');
+    return { style: json.style };
   });
 }
 

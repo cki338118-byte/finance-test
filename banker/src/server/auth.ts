@@ -192,7 +192,7 @@ export async function findBankForLogin(
   const rows = await sql`
     select b.id, b.game_id, b.name, b.password_hash, b.session_epoch
     from banker.banks b join banker.games g on g.id = b.game_id
-    where g.status <> 'finished'
+    where g.status <> 'finished' and not b.is_bot
     order by g.created_at desc, b.created_at desc`;
   const candidates = rows.filter((r) => lower(r.name as string) === wanted);
   if (!candidates.length) {

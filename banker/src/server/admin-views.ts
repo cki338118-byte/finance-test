@@ -34,6 +34,7 @@ export function buildAdminBanks(banks: BankState[], ctx: GameContext): AdminBank
       violations, fines: m(balanceOf(bank, 'EXP_FINES')),
       nextGap: gap ? { day: gap.startDay, dayLabel: dayLabel(gap.startDay, ctx.config.daysInMonth), shortfall: m(gap.shortfallByDay[0].shortfall) } : null,
       norms: norms.map((n) => ({ key: n.key, label: n.label, ok: n.ok })),
+      bot: null,
     };
   });
 }

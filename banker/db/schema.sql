@@ -41,6 +41,9 @@ create table if not exists banker.banks (
 alter table banker.banks add column if not exists session_epoch int not null default 0;  -- растёт при смене пароля: старые входы команды перестают действовать
 -- номер состояния банка: каждая запись (saveBank) берёт новый номер из последовательности — сервер по нему понимает,
 -- что сохранённое в памяти состояние устарело. Номера не повторяются даже после отката; 0 — «неизвестно», не кэшируется.
+-- бот-банк: управляется правилами сервера, входа в него нет
+alter table banker.banks add column if not exists is_bot boolean not null default false;
+alter table banker.banks add column if not exists bot_style text;
 create sequence if not exists banker.bank_version_seq;
 alter table banker.banks add column if not exists version bigint not null default 0;
 
