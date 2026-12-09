@@ -177,8 +177,8 @@ export async function closeDay(sql: Sql, gameId: string, expectedDay?: number): 
     }
     let ctx = await loadGame(tx, gameId);
     const ids = await tx`select id from banker.banks where game_id = ${gameId} order by id`;
-    const banks: BankState[] = [];
-    for (const r of ids) banks.push(await loadBank(tx, r.id as string, { lock: true }));
+    // все банки разом: запросы блокировок уходят по порядку id (как и раньше), остальное читается после своей блокировки
+    const banks: BankState[] = await Promise.all(ids.map((r) => loadBank(tx, r.id as string, { lock: true })));
     if (ctx.options.randomDefaults) {
       // случайные дефолты заёмщиков (параметр игры): каждый заёмщик может упасть только один раз за игру
       const fallen = new Set((await tx`select params->>'borrowerId' as id from banker.events where game_id = ${gameId} and type = 'borrower_default'`).map((r) => r.id as string));
@@ -217,13 +217,13 @@ export async function advanceToDay(sql: Sql, gameId: string, targetDay: number):
 /** Проверка баланса каждого банка: «Активы = Обязательства + Капитал» и сверка сделок с проводками. */
 export async function verifyRoundBalance(sql: Sql, gameId: string): Promise<BalanceReport> {
   const ids = await sql`select id from banker.banks where game_id = ${gameId} order by id`;
-  const banks: BalanceReport['banks'] = [];
-  for (const r of ids) {
-    const bank = await loadBank(sql, r.id as string);
+  // проверка читает базу, а не память сервера; банки — разом
+  const loaded = await Promise.all(ids.map((r) => loadBank(sql, r.id as string, { fresh: true })));
+  const banks: BalanceReport['banks'] = loaded.map((bank) => {
     const bs = balanceSheet(bank);
     const rec = reconcile(bank);
-    banks.push({ bankId: bank.id, name: bank.name, diff: bs.diff, subledgerDiffs: rec.diffs });
-  }
+    return { bankId: bank.id, name: bank.name, diff: bs.diff, subledgerDiffs: rec.diffs };
+  });
   return { ok: banks.every((b) => b.diff.isZero() && b.subledgerDiffs.length === 0), banks };
 }
 
@@ -241,11 +241,8 @@ export async function closeRound(sql: Sql, gameId: string): Promise<{ ranking: R
     if (g.current_day <= g.total_days) throw new GameStateError('Не все дни закрыты');
     const report = await verifyRoundBalance(tx, gameId);
     if (!report.ok) throw new RoundBalanceError(report);
-    const rows: RankingRow[] = [];
-    for (const b of report.banks) {
-      const bank = await loadBank(tx, b.bankId);
-      rows.push({ bankId: bank.id, name: bank.name, netProfit: balanceSheet(bank).profit, status: bank.status, rank: null });
-    }
+    const loaded = await Promise.all(report.banks.map((b) => loadBank(tx, b.bankId, { fresh: true }))); // итог раунда — прямо из базы
+    const rows: RankingRow[] = loaded.map((bank) => ({ bankId: bank.id, name: bank.name, netProfit: balanceSheet(bank).profit, status: bank.status, rank: null }));
     const byProfit = (a: RankingRow, b: RankingRow) => b.netProfit.comparedTo(a.netProfit);
     const active = rows.filter((r) => r.status === 'active').sort(byProfit);
     active.forEach((r, i) => { r.rank = i + 1; });
@@ -376,8 +373,9 @@ export async function listOrders(sql: Sql, gameId: string): Promise<(MarketOrder
     where o.game_id = ${gameId} and o.status = 'open' order by o.created_at, o.id`;
   if (!rows.length) return [];
   const ctx = await loadGame(sql, gameId);
-  const marks = new Map<string, 'green' | 'yellow' | 'red'>();
-  for (const id of new Set(rows.map((r) => r.bank_id as string))) marks.set(id, reliability(await loadBank(sql, id), ctx));
+  const owners = [...new Set(rows.map((r) => r.bank_id as string))];
+  const loaded = await Promise.all(owners.map((id) => loadBank(sql, id)));
+  const marks = new Map<string, 'green' | 'yellow' | 'red'>(loaded.map((b) => [b.id, reliability(b, ctx)]));
   return rows.map((r) => ({ ...orderFrom(r), bankName: r.bank_name, reliability: marks.get(r.bank_id)! }));
 }
 
@@ -412,8 +410,8 @@ export async function triggerEvent(sql: Sql, gameId: string, ev: GameEvent): Pro
     const ctx = await loadGame(tx, gameId, { lock: 'update' });
     if (ctx.status !== 'running' && ctx.status !== 'paused') throw new GameStateError('События доступны только в идущей игре');
     const ids = await tx`select id from banker.banks where game_id = ${gameId} order by id`;
-    const banks: BankState[] = [];
-    for (const r of ids) banks.push(await loadBank(tx, r.id as string, { lock: true }));
+    // все банки разом: запросы блокировок уходят по порядку id (как и раньше), остальное читается после своей блокировки
+    const banks: BankState[] = await Promise.all(ids.map((r) => loadBank(tx, r.id as string, { lock: true })));
     const { news } = await applyEventAndSave(tx, gameId, ctx, banks, ev);
     return { newsCount: news.length };
   }) as Promise<{ newsCount: number }>;

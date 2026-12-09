@@ -78,6 +78,14 @@ function rawSums(bank: BankState): Map<AccountCode, Decimal> {
   return c.sums;
 }
 
+/**
+ * Остатки по первым n проводкам банка уже посчитаны (например, при загрузке истории): берём их, а не суммируем всю
+ * историю заново. Суммы должны быть получены тем же сложением строк по порядку проводок, что и здесь.
+ */
+export function primeBalances(bank: BankState, n: number, sums: ReadonlyMap<AccountCode, Decimal>): void {
+  sumsCache.set(bank, { n, sums: new Map(sums) });
+}
+
 /** Остаток счёта в «естественном» знаке: активы и расходы — по дебету, остальное — по кредиту. */
 export function balanceOf(bank: BankState, account: AccountCode): Decimal {
   const raw = rawSums(bank).get(account) ?? ZERO;
@@ -115,7 +123,8 @@ export function profitBetween(bank: BankState, fromDay: Day, toDay: Day): Decima
   return total;
 }
 
-function cloneMeta(v: unknown): unknown {
+/** Глубокая копия meta сделки (Decimal неизменяем и не копируется). */
+export function cloneMeta(v: unknown): unknown {
   if (Decimal.isDecimal(v)) return v; // Decimal неизменяем — можно разделять
   if (Array.isArray(v)) return v.map(cloneMeta);
   if (v && typeof v === 'object') {
@@ -131,7 +140,7 @@ export function cloneBank(bank: BankState): BankState {
   const dealById = new Map(deals.map((d) => [d.id, d]));
   const flowById = new Map(flows.map((f) => [f.id, f]));
   const p = bank.pending;
-  return {
+  const clone: BankState = {
     ...bank,
     entries: [...bank.entries],
     deals,
@@ -150,6 +159,9 @@ export function cloneBank(bank: BankState): BankState {
       bankTouched: p.bankTouched,
     },
   };
+  const sums = sumsCache.get(bank); // у копии те же проводки — остатки можно не пересчитывать
+  if (sums) sumsCache.set(clone, { n: sums.n, sums: new Map(sums.sums) });
+  return clone;
 }
 
 /** Отдаёт накопленные изменения (для записи в базу) и обнуляет их. */

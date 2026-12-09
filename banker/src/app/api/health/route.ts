@@ -27,7 +27,9 @@ export async function GET(): Promise<Response> {
     await within(sql`select 1`);
     checks.database = true;
     try {
-      await within(sql`select session_epoch from banker.banks limit 0`);
+      await within(sql`select session_epoch, version from banker.banks limit 0`);
+      await within(sql`select nextval('banker.bank_version_seq') where false`);
+      await within(sql`select 'banker.bump_bank_version'::regproc`);
       await within(sql`select options from banker.games limit 0`);
       await within(sql`select at from banker.login_attempts limit 0`);
       await within(sql`select changes from banker.settings_log limit 0`);

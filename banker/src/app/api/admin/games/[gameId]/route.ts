@@ -14,8 +14,7 @@ export const GET = withAdmin(async ({ sql, params }) => {
   if (!game) throw new NotFoundError('Игра не найдена.');
   const ctx = await loadGame(sql, params.gameId);
   const ids = await sql`select id from banker.banks where game_id = ${params.gameId} order by name, id`;
-  const banks = [];
-  for (const r of ids) banks.push(await loadBank(sql, r.id as string));
+  const banks = await Promise.all(ids.map((r) => loadBank(sql, r.id as string))); // банки — разом
   return json({ game: { ...game, options: ctx.options }, banks: buildAdminBanks(banks, ctx) } satisfies AdminGameResponse);
 });
 

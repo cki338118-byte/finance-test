@@ -39,6 +39,10 @@ create table if not exists banker.banks (
 );
 
 alter table banker.banks add column if not exists session_epoch int not null default 0;  -- растёт при смене пароля: старые входы команды перестают действовать
+-- номер состояния банка: каждая запись (saveBank) берёт новый номер из последовательности — сервер по нему понимает,
+-- что сохранённое в памяти состояние устарело. Номера не повторяются даже после отката; 0 — «неизвестно», не кэшируется.
+create sequence if not exists banker.bank_version_seq;
+alter table banker.banks add column if not exists version bigint not null default 0;
 
 create table if not exists banker.borrowers (
   game_id        uuid not null references banker.games(id) on delete cascade,
@@ -65,6 +69,7 @@ create table if not exists banker.entries (
   created_at  timestamptz not null default now()
 );
 create index if not exists entries_bank_day on banker.entries (bank_id, day);
+create index if not exists entries_bank_seq on banker.entries (bank_id, seq);  -- догрузка новых проводок банка по номеру
 
 create table if not exists banker.entry_lines (
   entry_id  uuid not null references banker.entries(id) on delete cascade,
@@ -247,3 +252,23 @@ begin
     execute 'revoke all on all tables in schema banker from authenticated';
   end if;
 end $$;
+
+-- ---------------------------------------------------------------- номер версии банка при любой записи
+-- Любая вставка или правка сделок, платежей, нарушений и предложений (кем бы она ни делалась — сервером или вручную)
+-- даёт банку новый номер версии: сохранённое в памяти сервера состояние такого банка перестаёт считаться актуальным.
+-- Триггер на запрос, а не на строку: закрытие дня правит сотни строк одним запросом — номер меняется один раз.
+create or replace function banker.bump_bank_version() returns trigger language plpgsql as $$
+begin
+  update banker.banks b set version = nextval('banker.bank_version_seq') where b.id in (select distinct c.bank_id from changed c);
+  return null;
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['deals', 'cash_flows', 'violations', 'offers'] loop
+    execute format('create or replace trigger %I after insert on banker.%I referencing new table as changed for each statement execute function banker.bump_bank_version()', t || '_version_ins', t);
+    execute format('create or replace trigger %I after update on banker.%I referencing new table as changed for each statement execute function banker.bump_bank_version()', t || '_version_upd', t);
+  end loop;
+end $$;
+-- банкам, у которых номера ещё нет (созданы до появления номера), — номер сразу: дальше его меняют сохранение и триггеры
+update banker.banks set version = nextval('banker.bank_version_seq') where version = 0;

@@ -1,8 +1,8 @@
 import { ACCOUNT_KIND } from '../engine/ledger';
-import { D } from '../engine/money';
+import { D, ZERO } from '../engine/money';
 import type { AccountCode, BankState, GameContext } from '../engine/types';
 import type { Sql } from './db';
-import { loadBank, loadGame } from './persistence';
+import { journalSums, loadBank, loadGame } from './persistence';
 
 /** Состояние банка и игры для чтения (без блокировок). */
 export async function loadState(sql: Sql, bankId: string, gameId: string): Promise<{ bank: BankState; ctx: GameContext }> {
@@ -12,15 +12,16 @@ export async function loadState(sql: Sql, bankId: string, gameId: string): Promi
 
 const PROFIT_ACCOUNTS = (Object.keys(ACCOUNT_KIND) as AccountCode[]).filter((a) => ACCOUNT_KIND[a] === 'income' || ACCOUNT_KIND[a] === 'expense');
 
-/** Чистая прибыль каждого банка игры = −(сумма проводок по счетам доходов и расходов); доход — кредит, поэтому знак меняется. */
+/**
+ * Чистая прибыль каждого банка игры = −(сумма проводок по счетам доходов и расходов); доход — кредит, поэтому знак меняется.
+ * Суммы берутся из остатков истории проводок в памяти сервера (догружаются только новые проводки), а не перебором всех
+ * строк проводок базы на каждый опрос рейтинга. Сложение Decimal точное, поэтому результат тот же до копейки.
+ */
 export async function listRatingRows(sql: Sql, gameId: string): Promise<{ bankId: string; name: string; netProfit: ReturnType<typeof D>; status: 'active' | 'revoked' }[]> {
-  const rows = await sql`
-    select b.id, b.name, b.status, coalesce(sum(l.amount), 0)::text as raw
-    from banker.banks b
-    left join banker.entries e on e.bank_id = b.id
-    left join banker.entry_lines l on l.entry_id = e.id and l.account = any(${PROFIT_ACCOUNTS as string[]})
-    where b.game_id = ${gameId}
-    group by b.id, b.name, b.status
-    order by b.name`;
-  return rows.map((x) => ({ bankId: x.id as string, name: x.name as string, netProfit: D(x.raw as string).neg(), status: x.status as 'active' | 'revoked' }));
+  const rows = await sql`select id, name, status from banker.banks where game_id = ${gameId} order by name`;
+  const sums = await Promise.all(rows.map((x) => journalSums(sql, x.id as string)));
+  return rows.map((x, i) => ({
+    bankId: x.id as string, name: x.name as string, status: x.status as 'active' | 'revoked',
+    netProfit: PROFIT_ACCOUNTS.reduce((t, a) => t.plus(sums[i].get(a) ?? ZERO), ZERO).neg(),
+  }));
 }
