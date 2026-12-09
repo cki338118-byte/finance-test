@@ -201,7 +201,8 @@ maybe('панель игры преподавателя', () => {
       expect(await admin.getByRole('switch', { name: 'Случайные дефолты заёмщиков' }).isChecked()).toBe(false);
       await admin.getByRole('switch', { name: 'Случайные дефолты заёмщиков' }).click();
       await admin.waitForFunction(() => (document.querySelector('input[name="randomDefaults"]') as HTMLInputElement)?.checked === true);
-      expect((await app.sql`select options from banker.games where id = ${gameId}`)[0].options.randomDefaults).toBe(true);
+      // переключатель меняется на экране сразу, ещё до ответа сервера, поэтому базу ждём, а не читаем один раз
+      await expect.poll(async () => (await app.sql`select options from banker.games where id = ${gameId}`)[0].options.randomDefaults, { timeout: 15_000 }).toBe(true);
       expect(await admin.locator('main').innerText()).toMatch(/шанс обанкротиться/);
     });
   });
