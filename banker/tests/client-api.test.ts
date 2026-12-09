@@ -23,6 +23,29 @@ describe('клиент API', () => {
     expect(init.body).toBe('{"a":1}');
   });
 
+  test('зависший запрос прерывается через 20 секунд: понятная ошибка со статусом 0, а не вечная загрузка', async () => {
+    vi.useFakeTimers();
+    try {
+      // сервер не отвечает вовсе: fetch завершается только когда его прерывают
+      fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_ok, no) => {
+        init.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError')));
+      }));
+      const pending = fails(api('/api/bank/overview'));
+      await vi.advanceTimersByTimeAsync(19_000);
+      let done = false; void pending.then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_500);
+      const err = await pending;
+      expect(err).toBeInstanceOf(ApiFailure);
+      expect(err.status).toBe(0);
+      expect(err.code).toBe('timeout');
+      expect(err.message).toMatch(/долго не отвечает/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('GET без тела и без заголовка content-type', async () => {
     fetchMock.mockResolvedValue(reply(200, {}));
     await api('/api/y');

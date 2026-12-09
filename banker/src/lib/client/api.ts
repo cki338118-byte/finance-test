@@ -21,21 +21,36 @@ export function setUnauthorizedHandler(h: (() => void) | null): void {
 
 const NETWORK_MESSAGE = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.';
 const GENERIC_MESSAGE = 'Что-то пошло не так. Попробуйте ещё раз.';
+const TIMEOUT_MESSAGE = 'Сервер долго не отвечает. Попробуйте ещё раз: операция не будет проведена дважды.';
+/** Запрос дольше этого прерывается: зависшее соединение не должно оставлять страницу в вечной загрузке. */
+const TIMEOUT_MS = 20_000;
 
 export async function api<T>(path: string, init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   const method = init.method ?? 'GET';
   let res: Response;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     res = await fetch(path, {
+      signal: ctrl.signal,
       method,
       credentials: 'same-origin',
       headers: method !== 'GET' ? { 'content-type': 'application/json' } : {},
       body: method !== 'GET' ? JSON.stringify(init.body ?? {}) : undefined,
     });
   } catch {
+    clearTimeout(timer);
+    if (ctrl.signal.aborted) throw new ApiFailure(0, 'timeout', TIMEOUT_MESSAGE);
     throw new ApiFailure(0, 'network', NETWORK_MESSAGE);
   }
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    throw new ApiFailure(0, ctrl.signal.aborted ? 'timeout' : 'network', ctrl.signal.aborted ? TIMEOUT_MESSAGE : NETWORK_MESSAGE);
+  } finally {
+    clearTimeout(timer);
+  }
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* не JSON: страница ошибки прокси */ }
   if (res.ok) {
