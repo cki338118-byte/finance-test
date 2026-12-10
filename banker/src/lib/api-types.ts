@@ -65,10 +65,7 @@ export interface LoanOptionsResponse {
   collaterals: { key: string; label: string; hint: string }[];
   borrowers: {
     id: string; name: string; sector: string; rating: 'A' | 'B' | 'C' | 'D'; ratingWord: string; maxRate: string;
-    demandLeft: Money; exposure: Money;
-    /** Сколько ещё можно выдать этому заёмщику, не нарушив норматив «Крупные кредиты одному заёмщику» (лимит минус уже выданное). */
-    limitRoom: Money;
-    loanTypes: string[]; collaterals: string[];
+    demandLeft: Money; exposure: Money; loanTypes: string[]; collaterals: string[];
   }[];
   fundingRate: string | null;
   cash: Money;
@@ -136,12 +133,13 @@ export interface FinanceResponse {
   fines: { day: number; dayLabel: string; label: string; fine: Money; reason: string }[];
   totalFines: Money;
   /** «Дебиторы и кредиторы»: кто должен банку и кому должен банк (по действующим сделкам, группами по контрагентам). */
-  parties: { debtors: PartyRow[]; creditors: PartyRow[]; totalDebtors: Money; totalCreditors: Money };
+  parties: { debtors: PartyRow[]; creditors: PartyRow[] };
 }
+/** Строка «Дебиторы» / «Кредиторы»: кто и общая сумма действующих сделок с ним (остальное игроки считают сами). */
 export interface PartyRow {
-  key: string; name: string; note: string | null;
+  key: string; name: string;
   role: 'borrower' | 'interbank' | 'bonds' | 'deposit_retail' | 'deposit_corp' | 'current_account' | 'bond_issue' | 'repo' | 'emergency';
-  deals: number; amount: Money; interest: Money; nextLabel: string;
+  amount: Money;
 }
 
 export interface HistoryItem { day: number; dayLabel: string; kind: string; title: string; cash: Money | null }

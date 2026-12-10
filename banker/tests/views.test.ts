@@ -132,25 +132,8 @@ describe('выдать кредит: данные для формы', () => {
     }
   });
 
-  test('«сколько ещё можно до лимита» у каждого заёмщика: 25% капитала минус уже выданное, не меньше нуля', () => {
-    const r = buildLoanOptions(bank, ctx);
-    const capital = capitalOf(bank);
-    const max = capital.times(ctx.config.norms.largeExposure.limit);
-    for (const b of r.borrowers) {
-      expect(D(b.limitRoom).eq(max.minus(D(b.exposure)).lt(0) ? 0 : max.minus(D(b.exposure))), b.id).toBe(true);
-    }
-    // у стартового банка у 18 заёмщиков уже по 30 млрд (около 80% лимита), у двух кредитов нет
-    const withLoan = r.borrowers.filter((b) => D(b.exposure).gt(0));
-    const without = r.borrowers.filter((b) => D(b.exposure).isZero());
-    expect(withLoan).toHaveLength(18);
-    for (const b of withLoan) expect(D(b.limitRoom).gt(0) && D(b.limitRoom).lt(BN(10))).toBe(true);
-    for (const b of without) expect(D(b.limitRoom).eq(max)).toBe(true);
-    // перебор: после крупного кредита места нет, число не уходит в минус
-    const br = ctx.borrowers.find((x) => x.id === 'b01')!;
-    applyOperation(bank, ctx, { type: 'raise', instrument: 'deposit_corp', amount: BN(150), termDays: 60 });
-    const big = applyOperation(bank, ctx, { type: 'loan', loanType: br.loanTypes[0], borrowerId: br.id, amount: BN(60), rate: maxBorrowerRate(br, ctx).minus(D('0.02')), termDays: 30, collateral: br.collaterals[0], paymentMode: 'at_maturity' });
-    expect(big.ok).toBe(true);
-    expect(buildLoanOptions(bank, ctx).borrowers.find((b) => b.id === 'b01')!.limitRoom).toBe('0.00');
+  test('подсказки «сколько ещё можно выдать до лимита» нет: игроки считают лимит сами', () => {
+    for (const b of buildLoanOptions(bank, ctx).borrowers) expect(b).not.toHaveProperty('limitRoom');
   });
 
   test('подписи обеспечения, средняя стоимость денег банка, облигации', () => {
@@ -174,49 +157,38 @@ describe('выдать кредит: данные для формы', () => {
 });
 
 describe('финансы: дебиторы и кредиторы', () => {
-  const sumBy = (rows: { amount: string }[]) => rows.reduce((t, r) => t.plus(D(r.amount)), D(0));
-
-  test('стартовый банк: должники — 18 заёмщиков и государство (облигации), кредиторы — вкладчики и текущие счета; итоги равны суммам сделок', () => {
+  test('стартовый банк: дебиторы — 18 заёмщиков и государство (облигации), кредиторы — вкладчики и текущие счета; у строки только «кто» и «сумма»', () => {
     const f = buildFinance(bank, ctx);
-    const active = bank.deals.filter((d) => d.status === 'active');
-    const principal = (pred: (d: (typeof active)[number]) => boolean) => active.filter(pred).reduce((t, d) => t.plus(d.principal), D(0));
     const { debtors, creditors } = f.parties;
     expect(debtors.filter((x) => x.role === 'borrower')).toHaveLength(18);
     expect(debtors.find((x) => x.role === 'bonds')).toBeDefined();
-    expect(D(f.parties.totalDebtors).eq(principal((d) => d.side === 'asset' && d.kind !== 'interbank_lend' || d.kind === 'interbank_lend'))).toBe(true);
-    expect(D(f.parties.totalCreditors).eq(principal((d) => d.side === 'liability'))).toBe(true);
-    expect(sumBy(debtors).eq(D(f.parties.totalDebtors))).toBe(true);
-    expect(sumBy(creditors).eq(D(f.parties.totalCreditors))).toBe(true);
-    expect(creditors.map((x) => x.role).sort()).toEqual(expect.arrayContaining(['current_account', 'deposit_corp', 'deposit_retail']));
-    // у заёмщика название из каталога, рейтинг и срок; строки по убыванию суммы
+    expect(creditors.map((x) => x.role)).toEqual(expect.arrayContaining(['current_account', 'deposit_corp', 'deposit_retail']));
+    for (const r of [...debtors, ...creditors]) expect(Object.keys(r).sort()).toEqual(['amount', 'key', 'name', 'role']);
+    expect(Object.keys(f.parties).sort()).toEqual(['creditors', 'debtors']); // итоги игроки считают сами
     const row = debtors.find((x) => x.role === 'borrower')!;
-    expect(row.name).toMatch(/[А-Яа-я]/);
-    expect(row.nextLabel).toMatch(/числа/);
-    for (const list of [debtors, creditors]) for (let i = 1; i < list.length; i++) expect(D(list[i - 1].amount).gte(D(list[i].amount))).toBe(true);
+    const src = bank.deals.filter((d) => d.status === 'active' && d.kind === 'loan' && `loan:${d.counterpartyId}` === row.key);
+    expect(D(row.amount).eq(src.reduce((t, d) => t.plus(d.principal), D(0)))).toBe(true);
   });
 
-  test('межбанк: название банка берётся из списка названий, без списка — «Другой банк»; проценты к получению и к уплате', () => {
+  test('межбанк: название банка из списка названий, без списка — «Другой банк»', () => {
     const lender = createInitialBank(ctx, { id: 'b1', name: 'Альфа', variant: 0 });
-    const op = applyOperation(lender, ctx, { type: 'raise', instrument: 'deposit_corp', amount: BN(10), termDays: 30 });
-    expect(op.ok).toBe(true);
     openInterbankLend(lender, ctx, { counterpartyId: 'b2', amount: BN(5), rate: D('0.16'), termDays: 10 });
     openLiability(lender, ctx, { kind: 'interbank_borrow', amount: BN(3), rate: D('0.16'), termDays: 10, counterpartyId: 'b3' });
-    const names = new Map([['b2', 'Бета'], ['b3', 'Гамма']]);
-    const f = buildFinance(lender, ctx, names);
-    expect(f.parties.debtors.find((x) => x.role === 'interbank')).toMatchObject({ name: 'Бета', amount: BN(5).toFixed(2), deals: 1 });
+    const f = buildFinance(lender, ctx, new Map([['b2', 'Бета'], ['b3', 'Гамма']]));
+    expect(f.parties.debtors.find((x) => x.role === 'interbank')).toMatchObject({ name: 'Бета', amount: BN(5).toFixed(2) });
     expect(f.parties.creditors.find((x) => x.role === 'interbank')).toMatchObject({ name: 'Гамма', amount: BN(3).toFixed(2) });
     expect(buildFinance(lender, ctx).parties.debtors.find((x) => x.role === 'interbank')!.name).toBe('Другой банк');
   });
 
-  test('несколько кредитов одному заёмщику складываются в одну строку; погашенные кредиты не показываются', () => {
-    const br = ctx.borrowers.find((x) => x.id === 'b19')!; // у стартового банка кредита ему нет
+  test('несколько кредитов одному заёмщику — одна строка с общей суммой; погашенные не показываются', () => {
+    const br = ctx.borrowers.find((x) => x.id === 'b19')!;
     for (const amount of [2, 3]) {
       const r = applyOperation(bank, ctx, { type: 'loan', loanType: br.loanTypes[0], borrowerId: br.id, amount: BN(amount), rate: maxBorrowerRate(br, ctx).minus(D('0.02')), termDays: 30, collateral: br.collaterals[0], paymentMode: 'at_maturity' });
       expect(r.ok).toBe(true);
     }
     const rows = buildFinance(bank, ctx).parties.debtors.filter((x) => x.name === br.name);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ amount: BN(5).toFixed(2), deals: 2 });
+    expect(rows[0].amount).toBe(BN(5).toFixed(2));
     bank.deals.filter((d) => d.counterpartyId === br.id).forEach((d) => { d.status = 'repaid'; });
     expect(buildFinance(bank, ctx).parties.debtors.some((x) => x.name === br.name)).toBe(false);
   });

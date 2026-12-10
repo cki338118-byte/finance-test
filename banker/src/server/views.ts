@@ -13,7 +13,7 @@ import { interestForDays } from '../engine/interest';
 import { balanceOf } from '../engine/ledger';
 import type { MarketOrder } from '../engine/market';
 import { D, ZERO, round2 } from '../engine/money';
-import { capitalOf, computeNorms, NORM_LABELS, penaltyFor, requiredReserves } from '../engine/norms';
+import { computeNorms, NORM_LABELS, penaltyFor, requiredReserves } from '../engine/norms';
 import { averageFundingRate, capitalInjectionLeft } from '../engine/operations';
 import { solveAllGaps, solveGap, type GapOption } from '../engine/options';
 import { earningsReport } from '../engine/pnl';
@@ -150,8 +150,6 @@ export function buildLoanOptions(bank: BankState, ctx: GameContext): LoanOptions
     if (d.kind === 'loan' && d.status === 'active' && d.counterpartyId) exposure.set(d.counterpartyId, (exposure.get(d.counterpartyId) ?? ZERO).plus(d.principal));
   }
   const hasLiabilities = bank.deals.some((d) => d.side === 'liability' && d.status === 'active');
-  const capital = capitalOf(bank);
-  const maxAllowed = capital.gt(0) ? capital.times(cfg.norms.largeExposure.limit) : ZERO; // лимит на одного заёмщика
   const bt = cfg.limits.terms.bond_buy;
   return {
     loanTypes: Object.entries(cfg.loanTypes).map(([key, v]) => ({ key, label: v.label, maxDays: v.maxDays, fee: r(v.fee), collaterals: v.collaterals })),
@@ -161,7 +159,6 @@ export function buildLoanOptions(bank: BankState, ctx: GameContext): LoanOptions
       return {
         id: b.id, name: b.name, sector: b.sector, rating: b.rating, ratingWord: RATING_WORD[b.rating],
         maxRate: r(maxBorrowerRate(b, ctx)), demandLeft: m(left.gt(0) ? left : ZERO), exposure: m(exposure.get(b.id) ?? ZERO),
-        limitRoom: m(maxAllowed.minus(exposure.get(b.id) ?? ZERO).gt(0) ? maxAllowed.minus(exposure.get(b.id) ?? ZERO) : ZERO),
         loanTypes: b.loanTypes, collaterals: b.collaterals,
       };
     }),
@@ -365,41 +362,31 @@ const CREDITOR_NAME: Record<string, string> = {
   bond_issue: 'Инвесторы в облигации банка', repo: 'РЕПО: деньги под залог облигаций', emergency: 'Аварийный кредит регулятора',
 };
 
-/** Кто должен банку (дебиторы) и кому должен банк (кредиторы): действующие сделки, сложенные по контрагентам. */
+/** Кто должен банку (дебиторы) и кому должен банк (кредиторы): действующие сделки, сложенные по контрагентам, — только сумма. */
 function buildParties(bank: BankState, ctx: GameContext, bankNames: ReadonlyMap<string, string>): FinanceResponse['parties'] {
-  const dim = ctx.config.daysInMonth;
-  type Acc = { row: Omit<PartyRow, 'deals' | 'amount' | 'interest' | 'nextLabel'>; deals: number; amount: Decimal; interest: Decimal; next: number | null; noTerm: boolean };
-  const group = (side: 'asset' | 'liability'): { rows: PartyRow[]; total: Decimal } => {
-    const acc = new Map<string, Acc>();
+  const group = (side: 'asset' | 'liability'): PartyRow[] => {
+    const acc = new Map<string, { key: string; name: string; role: PartyRow['role']; amount: Decimal }>();
     for (const d of bank.deals) {
       if (d.status !== 'active' || d.side !== side) continue;
-      let key: string; let name: string; let note: string | null = null; let role: PartyRow['role'];
+      let key: string; let name: string; let role: PartyRow['role'];
       if (d.kind === 'loan') {
-        const br = ctx.borrowers.find((b) => b.id === d.counterpartyId);
-        key = `loan:${d.counterpartyId}`; name = br?.name ?? 'Заёмщик'; role = 'borrower';
-        note = br ? `Рейтинг ${br.rating} — ${RATING_WORD[br.rating]}` : null;
+        key = `loan:${d.counterpartyId}`; name = ctx.borrowers.find((b) => b.id === d.counterpartyId)?.name ?? 'Заёмщик'; role = 'borrower';
       } else if (d.kind === 'interbank_lend' || d.kind === 'interbank_borrow') {
         key = `ib:${d.counterpartyId}`; name = bankNames.get(d.counterpartyId ?? '') ?? 'Другой банк'; role = 'interbank';
-        note = d.kind === 'interbank_lend' ? 'Межбанковский заём: вы дали деньги' : 'Межбанковский заём: вы взяли деньги';
       } else if (d.kind === 'bond_holding') {
-        key = 'bonds'; name = 'Государство (облигации)'; role = 'bonds'; note = 'Облигации, которые вы купили';
+        key = 'bonds'; name = 'Государство (облигации)'; role = 'bonds';
       } else {
         key = d.kind; name = CREDITOR_NAME[d.kind] ?? capFirst(KIND_RU[d.kind].name); role = d.kind as PartyRow['role'];
       }
-      const a = acc.get(key) ?? { row: { key, name, note, role }, deals: 0, amount: ZERO, interest: ZERO, next: null, noTerm: false };
-      a.deals += 1; a.amount = a.amount.plus(d.principal); a.interest = a.interest.plus(unpaidInterest(d));
-      if (d.maturityDay === null) a.noTerm = true; else a.next = a.next === null ? d.maturityDay : Math.min(a.next, d.maturityDay);
+      const a = acc.get(key) ?? { key, name, role, amount: ZERO };
+      a.amount = a.amount.plus(d.principal);
       acc.set(key, a);
     }
-    const rows = [...acc.values()].map((a): PartyRow => ({
-      ...a.row, deals: a.deals, amount: m(a.amount), interest: m(a.interest),
-      nextLabel: a.next !== null ? dayLabel(a.next, dim) : 'без срока',
-    })).sort((x, y) => D(y.amount).comparedTo(D(x.amount)) || x.name.localeCompare(y.name, 'ru'));
-    return { rows, total: [...acc.values()].reduce((t, a) => t.plus(a.amount), ZERO) };
+    return [...acc.values()]
+      .map((a): PartyRow => ({ key: a.key, name: a.name, role: a.role, amount: m(a.amount) }))
+      .sort((x, y) => D(y.amount).comparedTo(D(x.amount)) || x.name.localeCompare(y.name, 'ru'));
   };
-  const debtors = group('asset');
-  const creditors = group('liability');
-  return { debtors: debtors.rows, creditors: creditors.rows, totalDebtors: m(debtors.total), totalCreditors: m(creditors.total) };
+  return { debtors: group('asset'), creditors: group('liability') };
 }
 
 export function buildFinance(bank: BankState, ctx: GameContext, bankNames: ReadonlyMap<string, string> = new Map()): FinanceResponse {

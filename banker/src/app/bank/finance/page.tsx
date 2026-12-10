@@ -15,7 +15,8 @@ const TABS = [
   { key: 'payments', label: 'Предстоящие платежи' },
   { key: 'norms', label: 'Нормативы' },
   { key: 'fines', label: 'Штрафы' },
-  { key: 'parties', label: 'Дебиторы и кредиторы' },
+  { key: 'debtors', label: 'Дебиторы' },
+  { key: 'creditors', label: 'Кредиторы' },
   { key: 'loans', label: 'Кредитные риски' },
   { key: 'gaps', label: 'Разрывы' },
 ];
@@ -41,7 +42,7 @@ function Norm({ n }: { n: NormView }) {
   );
 }
 
-function PartyTable({ title, hint, rows, total, testId, empty }: { title: string; hint: string; rows: PartyRow[]; total: string; testId: string; empty: string }) {
+function PartyTable({ title, hint, rows, testId, empty }: { title: string; hint: string; rows: PartyRow[]; testId: string; empty: string }) {
   return (
     <section className="card stack" data-testid={testId}>
       <h2>{title}</h2>
@@ -50,16 +51,12 @@ function PartyTable({ title, hint, rows, total, testId, empty }: { title: string
         <div className="table-wrap">
           <table className="table">
             <caption className="sr-only">{title}</caption>
-            <thead><tr><th scope="col">Кто</th><th scope="col" className="num">Сумма</th><th scope="col" className="num">Проценты, ещё не уплаченные</th><th scope="col">Ближайший срок</th><th scope="col" className="num">Сделок</th></tr></thead>
+            <thead><tr><th scope="col">Кто</th><th scope="col" className="num">Сумма</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.key} data-party={r.key}>
-                  <th scope="row">{r.name}{r.note && <div className="small muted">{r.note}</div>}</th>
-                  <td className="num">{sum(r.amount)}</td><td className="num">{sum(r.interest)}</td><td>{r.nextLabel}</td><td className="num">{r.deals}</td>
-                </tr>
+                <tr key={r.key} data-party={r.key}><th scope="row">{r.name}</th><td className="num">{sum(r.amount)}</td></tr>
               ))}
             </tbody>
-            <tfoot><tr><th scope="row">Итого</th><td className="num" data-testid={`${testId}-total`}>{sum(total)}</td><td /><td /><td /></tr></tfoot>
           </table>
         </div>
       )}
@@ -133,16 +130,13 @@ export default function FinancePage() {
               </ul>
             ))}
 
-            {tab === 'parties' && (
-              <div className="stack">
-                <div className="card soft" data-testid="parties-net">
-                  {`Вам должны: ${sum(data.parties.totalDebtors)} · вы должны: ${sum(data.parties.totalCreditors)}.`}
-                </div>
-                <PartyTable testId="debtors" title="Дебиторы: кто должен нам" hint="Заёмщики по кредитам, другие банки по межбанковским займам и государство по облигациям, которые вы купили. Эти деньги вернутся к вам в срок."
-                  rows={data.parties.debtors} total={data.parties.totalDebtors} empty="Вам пока никто не должен." />
-                <PartyTable testId="creditors" title="Кредиторы: кому должны мы" hint="Вкладчики, владельцы текущих счетов, инвесторы в ваши облигации, другие банки и регулятор. Эти деньги придётся вернуть в срок."
-                  rows={data.parties.creditors} total={data.parties.totalCreditors} empty="Вы пока никому не должны." />
-              </div>
+            {tab === 'debtors' && (
+              <PartyTable testId="debtors" title="Дебиторы: кто должен нам" hint="Кому банк дал деньги: заёмщики, другие банки, государство (облигации). Сумма — сколько выдано и ещё не вернулось."
+                rows={data.parties.debtors} empty="Вам пока никто не должен." />
+            )}
+            {tab === 'creditors' && (
+              <PartyTable testId="creditors" title="Кредиторы: кому должны мы" hint="У кого банк взял деньги: вкладчики, владельцы текущих счетов, инвесторы, другие банки, регулятор. Сумма — сколько привлечено и ещё не возвращено."
+                rows={data.parties.creditors} empty="Вы пока никому не должны." />
             )}
 
             {tab === 'norms' && <div className="grid cols-2">{data.norms.map((n) => <Norm key={n.key} n={n} />)}</div>}
