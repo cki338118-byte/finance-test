@@ -46,10 +46,10 @@ maybe('финансы, история, рейтинг и «Как это счи�
   // ------------------------------------------------------------ «Финансы и риски»
 
   describe('финансы и риски', () => {
-    test('шесть вкладок; «Нормативы» — шесть строк со светофором, понятным значением и «Что это значит?»', async () => {
+    test('семь вкладок; «Нормативы» — шесть строк со светофором, понятным значением и «Что это значит?»', async () => {
       const page = await app.newPage();
       await login(page, 'Альфа', '/bank/finance', '[role="tab"]');
-      expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Обязательства', 'Предстоящие платежи', 'Нормативы', 'Штрафы', 'Кредитные риски', 'Разрывы']);
+      expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Обязательства', 'Предстоящие платежи', 'Нормативы', 'Штрафы', 'Дебиторы и кредиторы', 'Кредитные риски', 'Разрывы']);
       await tab(page, 'Нормативы');
       const data = await json(page, '/api/bank/finance');
       expect(await page.locator('[data-norm]').count()).toBe(6);
@@ -66,6 +66,24 @@ maybe('финансы, история, рейтинг и «Как это счи�
       const cash = await page.innerText('main');
       expect(cash).toContain(`Деньги: ${sum(data.cash)}`);
       expect(cash).toContain(`обязательный резерв: ${sum(data.reserveRequired)}`);
+    });
+
+    test('«Дебиторы и кредиторы»: две таблицы с итогами, суммы совпадают с данными сервера', async () => {
+      const page = await app.newPage();
+      await login(page, 'Альфа', '/bank/finance', '[role="tab"]');
+      await tab(page, 'Дебиторы и кредиторы');
+      const data = await json(page, '/api/bank/finance');
+      const d = page.locator('[data-testid="debtors"]');
+      const c = page.locator('[data-testid="creditors"]');
+      await d.waitFor();
+      expect(await d.locator('[data-party]').count()).toBe(data.parties.debtors.length);
+      expect(await c.locator('[data-party]').count()).toBe(data.parties.creditors.length);
+      expect(await d.innerText()).toMatch(/Дебиторы: кто должен нам/);
+      expect(await c.innerText()).toMatch(/Кредиторы: кому должны мы/);
+      for (const r of data.parties.debtors.slice(0, 3)) expect(await d.locator(`[data-party="${r.key}"]`).innerText()).toContain(r.name);
+      for (const r of data.parties.creditors) expect(await c.locator(`[data-party="${r.key}"]`).innerText()).toContain(r.name);
+      expect(await page.locator('[data-testid="parties-net"]').innerText()).toMatch(/Вам должны: .*вы должны: /);
+      expect(await d.locator('[data-testid="debtors-total"]').innerText()).toMatch(/млрд|млн/);
     });
 
     test('«Обязательства», «Предстоящие платежи» и «Кредитные риски» показывают данные банка', async () => {
@@ -262,7 +280,7 @@ maybe('финансы, история, рейтинг и «Как это счи�
   test('на ширине 375 px страницы не прокручиваются вбок', async () => {
     const page = await app.newPage({ width: 375, height: 800 });
     await login(page, 'Бета', '/bank/finance', '[role="tab"]');
-    for (const name of ['Обязательства', 'Предстоящие платежи', 'Нормативы', 'Штрафы', 'Кредитные риски', 'Разрывы']) {
+    for (const name of ['Обязательства', 'Предстоящие платежи', 'Нормативы', 'Штрафы', 'Дебиторы и кредиторы', 'Кредитные риски', 'Разрывы']) {
       await tab(page, name);
       expect(await overflow(page), name).toBeLessThanOrEqual(0);
     }

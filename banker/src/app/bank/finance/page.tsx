@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Decimal from 'decimal.js';
 import { useState } from 'react';
-import type { FinanceResponse, NormView, OverviewResponse } from '@/lib/api-types';
+import type { FinanceResponse, NormView, OverviewResponse, PartyRow } from '@/lib/api-types';
 import { formatPercent, formatSum } from '@/lib/format';
 import { useApi } from '@/lib/client/useApi';
 import { HelpButton } from '@/components/HelpButton';
@@ -15,6 +15,7 @@ const TABS = [
   { key: 'payments', label: 'Предстоящие платежи' },
   { key: 'norms', label: 'Нормативы' },
   { key: 'fines', label: 'Штрафы' },
+  { key: 'parties', label: 'Дебиторы и кредиторы' },
   { key: 'loans', label: 'Кредитные риски' },
   { key: 'gaps', label: 'Разрывы' },
 ];
@@ -37,6 +38,32 @@ function Norm({ n }: { n: NormView }) {
       )}
       <HelpButton term={n.help} />
     </article>
+  );
+}
+
+function PartyTable({ title, hint, rows, total, testId, empty }: { title: string; hint: string; rows: PartyRow[]; total: string; testId: string; empty: string }) {
+  return (
+    <section className="card stack" data-testid={testId}>
+      <h2>{title}</h2>
+      <p className="muted">{hint}</p>
+      {rows.length === 0 ? <p className="muted">{empty}</p> : (
+        <div className="table-wrap">
+          <table className="table">
+            <caption className="sr-only">{title}</caption>
+            <thead><tr><th scope="col">Кто</th><th scope="col" className="num">Сумма</th><th scope="col" className="num">Проценты, ещё не уплаченные</th><th scope="col">Ближайший срок</th><th scope="col" className="num">Сделок</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key} data-party={r.key}>
+                  <th scope="row">{r.name}{r.note && <div className="small muted">{r.note}</div>}</th>
+                  <td className="num">{sum(r.amount)}</td><td className="num">{sum(r.interest)}</td><td>{r.nextLabel}</td><td className="num">{r.deals}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot><tr><th scope="row">Итого</th><td className="num" data-testid={`${testId}-total`}>{sum(total)}</td><td /><td /><td /></tr></tfoot>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -105,6 +132,18 @@ export default function FinancePage() {
                 ))}
               </ul>
             ))}
+
+            {tab === 'parties' && (
+              <div className="stack">
+                <div className="card soft" data-testid="parties-net">
+                  {`Вам должны: ${sum(data.parties.totalDebtors)} · вы должны: ${sum(data.parties.totalCreditors)}.`}
+                </div>
+                <PartyTable testId="debtors" title="Дебиторы: кто должен нам" hint="Заёмщики по кредитам, другие банки по межбанковским займам и государство по облигациям, которые вы купили. Эти деньги вернутся к вам в срок."
+                  rows={data.parties.debtors} total={data.parties.totalDebtors} empty="Вам пока никто не должен." />
+                <PartyTable testId="creditors" title="Кредиторы: кому должны мы" hint="Вкладчики, владельцы текущих счетов, инвесторы в ваши облигации, другие банки и регулятор. Эти деньги придётся вернуть в срок."
+                  rows={data.parties.creditors} total={data.parties.totalCreditors} empty="Вы пока никому не должны." />
+              </div>
+            )}
 
             {tab === 'norms' && <div className="grid cols-2">{data.norms.map((n) => <Norm key={n.key} n={n} />)}</div>}
 

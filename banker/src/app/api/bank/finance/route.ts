@@ -6,5 +6,6 @@ export const dynamic = 'force-dynamic';
 
 export const GET = withBank(async ({ bankId, gameId, sql }) => {
   const { bank, ctx } = await loadState(sql, bankId, gameId);
-  return json(buildFinance(bank, ctx));
+  const names = new Map((await sql`select id, name from banker.banks where game_id = ${gameId}`).map((r) => [r.id as string, r.name as string]));
+  return json(buildFinance(bank, ctx, names));
 });

@@ -1,7 +1,7 @@
 import type Decimal from 'decimal.js';
 import { dayLabel, formatPercent, formatSum, plural } from '../lib/format';
 import type {
-  CalendarDay, CalendarResponse, EarningsResponse, FinanceResponse, GapOptionView, GapView, HistoryResponse,
+  CalendarDay, CalendarResponse, EarningsResponse, FinanceResponse, PartyRow, GapOptionView, GapView, HistoryResponse,
   InstrumentsResponse, InstrumentView, LoanOptionsResponse, MarketOrderView, MarketResponse, NormView, OfferView, OverviewResponse,
   RatingResponse, RiskView, RisksResponse, UpcomingView,
 } from '../lib/api-types';
@@ -360,7 +360,49 @@ function normViews(bank: BankState, ctx: GameContext): NormView[] {
   });
 }
 
-export function buildFinance(bank: BankState, ctx: GameContext): FinanceResponse {
+const CREDITOR_NAME: Record<string, string> = {
+  deposit_retail: 'Вкладчики — население', deposit_corp: 'Вкладчики — предприятия', current_account: 'Владельцы текущих счетов',
+  bond_issue: 'Инвесторы в облигации банка', repo: 'РЕПО: деньги под залог облигаций', emergency: 'Аварийный кредит регулятора',
+};
+
+/** Кто должен банку (дебиторы) и кому должен банк (кредиторы): действующие сделки, сложенные по контрагентам. */
+function buildParties(bank: BankState, ctx: GameContext, bankNames: ReadonlyMap<string, string>): FinanceResponse['parties'] {
+  const dim = ctx.config.daysInMonth;
+  type Acc = { row: Omit<PartyRow, 'deals' | 'amount' | 'interest' | 'nextLabel'>; deals: number; amount: Decimal; interest: Decimal; next: number | null; noTerm: boolean };
+  const group = (side: 'asset' | 'liability'): { rows: PartyRow[]; total: Decimal } => {
+    const acc = new Map<string, Acc>();
+    for (const d of bank.deals) {
+      if (d.status !== 'active' || d.side !== side) continue;
+      let key: string; let name: string; let note: string | null = null; let role: PartyRow['role'];
+      if (d.kind === 'loan') {
+        const br = ctx.borrowers.find((b) => b.id === d.counterpartyId);
+        key = `loan:${d.counterpartyId}`; name = br?.name ?? 'Заёмщик'; role = 'borrower';
+        note = br ? `Рейтинг ${br.rating} — ${RATING_WORD[br.rating]}` : null;
+      } else if (d.kind === 'interbank_lend' || d.kind === 'interbank_borrow') {
+        key = `ib:${d.counterpartyId}`; name = bankNames.get(d.counterpartyId ?? '') ?? 'Другой банк'; role = 'interbank';
+        note = d.kind === 'interbank_lend' ? 'Межбанковский заём: вы дали деньги' : 'Межбанковский заём: вы взяли деньги';
+      } else if (d.kind === 'bond_holding') {
+        key = 'bonds'; name = 'Государство (облигации)'; role = 'bonds'; note = 'Облигации, которые вы купили';
+      } else {
+        key = d.kind; name = CREDITOR_NAME[d.kind] ?? capFirst(KIND_RU[d.kind].name); role = d.kind as PartyRow['role'];
+      }
+      const a = acc.get(key) ?? { row: { key, name, note, role }, deals: 0, amount: ZERO, interest: ZERO, next: null, noTerm: false };
+      a.deals += 1; a.amount = a.amount.plus(d.principal); a.interest = a.interest.plus(unpaidInterest(d));
+      if (d.maturityDay === null) a.noTerm = true; else a.next = a.next === null ? d.maturityDay : Math.min(a.next, d.maturityDay);
+      acc.set(key, a);
+    }
+    const rows = [...acc.values()].map((a): PartyRow => ({
+      ...a.row, deals: a.deals, amount: m(a.amount), interest: m(a.interest),
+      nextLabel: a.next !== null ? dayLabel(a.next, dim) : 'без срока',
+    })).sort((x, y) => D(y.amount).comparedTo(D(x.amount)) || x.name.localeCompare(y.name, 'ru'));
+    return { rows, total: [...acc.values()].reduce((t, a) => t.plus(a.amount), ZERO) };
+  };
+  const debtors = group('asset');
+  const creditors = group('liability');
+  return { debtors: debtors.rows, creditors: creditors.rows, totalDebtors: m(debtors.total), totalCreditors: m(creditors.total) };
+}
+
+export function buildFinance(bank: BankState, ctx: GameContext, bankNames: ReadonlyMap<string, string> = new Map()): FinanceResponse {
   const cfg = ctx.config;
   const dim = cfg.daysInMonth;
   const cash = balanceOf(bank, 'CASH');
@@ -412,6 +454,7 @@ export function buildFinance(bank: BankState, ctx: GameContext): FinanceResponse
   return {
     cash: m(cash), freeCash: m(cash.minus(required)), reserveRequired: m(required),
     obligations, loans, payments, norms: normViews(bank, ctx), fines, totalFines: m(balanceOf(bank, 'EXP_FINES')),
+    parties: buildParties(bank, ctx, bankNames),
   };
 }
 

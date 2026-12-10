@@ -135,6 +135,13 @@ export interface FinanceResponse {
   norms: NormView[];
   fines: { day: number; dayLabel: string; label: string; fine: Money; reason: string }[];
   totalFines: Money;
+  /** «Дебиторы и кредиторы»: кто должен банку и кому должен банк (по действующим сделкам, группами по контрагентам). */
+  parties: { debtors: PartyRow[]; creditors: PartyRow[]; totalDebtors: Money; totalCreditors: Money };
+}
+export interface PartyRow {
+  key: string; name: string; note: string | null;
+  role: 'borrower' | 'interbank' | 'bonds' | 'deposit_retail' | 'deposit_corp' | 'current_account' | 'bond_issue' | 'repo' | 'emergency';
+  deals: number; amount: Money; interest: Money; nextLabel: string;
 }
 
 export interface HistoryItem { day: number; dayLabel: string; kind: string; title: string; cash: Money | null }
