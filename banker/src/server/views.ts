@@ -13,7 +13,7 @@ import { interestForDays } from '../engine/interest';
 import { balanceOf } from '../engine/ledger';
 import type { MarketOrder } from '../engine/market';
 import { D, ZERO, round2 } from '../engine/money';
-import { computeNorms, NORM_LABELS, penaltyFor, requiredReserves } from '../engine/norms';
+import { capitalOf, computeNorms, NORM_LABELS, penaltyFor, requiredReserves } from '../engine/norms';
 import { averageFundingRate, capitalInjectionLeft } from '../engine/operations';
 import { solveAllGaps, solveGap, type GapOption } from '../engine/options';
 import { earningsReport } from '../engine/pnl';
@@ -150,6 +150,8 @@ export function buildLoanOptions(bank: BankState, ctx: GameContext): LoanOptions
     if (d.kind === 'loan' && d.status === 'active' && d.counterpartyId) exposure.set(d.counterpartyId, (exposure.get(d.counterpartyId) ?? ZERO).plus(d.principal));
   }
   const hasLiabilities = bank.deals.some((d) => d.side === 'liability' && d.status === 'active');
+  const capital = capitalOf(bank);
+  const maxAllowed = capital.gt(0) ? capital.times(cfg.norms.largeExposure.limit) : ZERO; // лимит на одного заёмщика
   const bt = cfg.limits.terms.bond_buy;
   return {
     loanTypes: Object.entries(cfg.loanTypes).map(([key, v]) => ({ key, label: v.label, maxDays: v.maxDays, fee: r(v.fee), collaterals: v.collaterals })),
@@ -159,6 +161,7 @@ export function buildLoanOptions(bank: BankState, ctx: GameContext): LoanOptions
       return {
         id: b.id, name: b.name, sector: b.sector, rating: b.rating, ratingWord: RATING_WORD[b.rating],
         maxRate: r(maxBorrowerRate(b, ctx)), demandLeft: m(left.gt(0) ? left : ZERO), exposure: m(exposure.get(b.id) ?? ZERO),
+        limitRoom: m(maxAllowed.minus(exposure.get(b.id) ?? ZERO).gt(0) ? maxAllowed.minus(exposure.get(b.id) ?? ZERO) : ZERO),
         loanTypes: b.loanTypes, collaterals: b.collaterals,
       };
     }),

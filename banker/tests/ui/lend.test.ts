@@ -61,6 +61,10 @@ maybe('страница «Выдать кредит»', () => {
       expect(text, b.id).toContain(b.ratingWord);
       expect(text, b.id).toMatch(/ставка до [\d,]+%/i);
       expect(text, b.id).toMatch(/спрос ещё .*(млрд|млн|сумов)/i);
+      // подсказка про лимит на одного заёмщика: сколько уже выдано и сколько ещё можно
+      const hint = await page.locator(`[data-borrower="${b.id}"] [data-testid="limit-room"]`).innerText();
+      expect(hint, b.id).toMatch(Number(b.exposure) > 0 ? /Уже выдано вами: .*(млрд|млн|сумов)/ : /Вы ему ещё не выдавали/);
+      expect(hint, b.id).toMatch(Number(b.limitRoom) > 0 ? /до лимита ещё .*(млрд|млн|сумов)/ : /лимит исчерпан/);
     }
     expect(await page.innerText('main')).toMatch(/Стоимость ваших денег/);
     // пока заёмщик не выбран, формы нет

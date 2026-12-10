@@ -118,6 +118,12 @@ export function LoanForm({ options, onDone }: { options: LoanOptionsResponse; on
               <span className="small">
                 {`Рейтинг ${b.rating} — ${b.ratingWord}`} · {`ставка до ${formatPercent(new Decimal(b.maxRate))}`} · {`спрос ещё ${sum(b.demandLeft)}`}
               </span>
+              <span className="small" data-testid="limit-room">
+                {new Decimal(b.exposure).gt(0) ? `Уже выдано вами: ${sum(b.exposure)} · ` : 'Вы ему ещё не выдавали · '}
+                {new Decimal(b.limitRoom).isZero()
+                  ? <span className="badge red">лимит исчерпан: больше выдавать нельзя без штрафа</span>
+                  : <span className={`badge ${new Decimal(b.exposure).gt(0) && new Decimal(b.limitRoom).lt(new Decimal(b.exposure).div(3)) ? 'yellow' : 'green'}`}>{`до лимита ещё ${sum(b.limitRoom)}`}</span>}
+              </span>
             </span>
           </label>
         ))}

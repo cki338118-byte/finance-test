@@ -65,7 +65,10 @@ export interface LoanOptionsResponse {
   collaterals: { key: string; label: string; hint: string }[];
   borrowers: {
     id: string; name: string; sector: string; rating: 'A' | 'B' | 'C' | 'D'; ratingWord: string; maxRate: string;
-    demandLeft: Money; exposure: Money; loanTypes: string[]; collaterals: string[];
+    demandLeft: Money; exposure: Money;
+    /** Сколько ещё можно выдать этому заёмщику, не нарушив норматив «Крупные кредиты одному заёмщику» (лимит минус уже выданное). */
+    limitRoom: Money;
+    loanTypes: string[]; collaterals: string[];
   }[];
   fundingRate: string | null;
   cash: Money;

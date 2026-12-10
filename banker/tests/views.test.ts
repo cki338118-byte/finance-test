@@ -4,6 +4,7 @@ import { defaultConfig } from '../src/engine/config';
 import { maxBorrowerRate } from '../src/engine/assets';
 import { applyEvent } from '../src/engine/events';
 import { applyOperation } from '../src/engine/operations';
+import { capitalOf } from '../src/engine/norms';
 import { fundingQuote } from '../src/engine/pricing';
 import { createInitialBank, defaultBorrowers } from '../src/engine/seed';
 import { buildInstruments, buildLoanOptions, buildMarket, buildOverview } from '../src/server/views';
@@ -127,6 +128,27 @@ describe('выдать кредит: данные для формы', () => {
       expect(D(b.demandLeft).eq(src.demandLimit.minus(ctx.borrowerUsage[b.id] ?? 0))).toBe(true);
       expect(b.loanTypes.length).toBeGreaterThan(0);
     }
+  });
+
+  test('«сколько ещё можно до лимита» у каждого заёмщика: 25% капитала минус уже выданное, не меньше нуля', () => {
+    const r = buildLoanOptions(bank, ctx);
+    const capital = capitalOf(bank);
+    const max = capital.times(ctx.config.norms.largeExposure.limit);
+    for (const b of r.borrowers) {
+      expect(D(b.limitRoom).eq(max.minus(D(b.exposure)).lt(0) ? 0 : max.minus(D(b.exposure))), b.id).toBe(true);
+    }
+    // у стартового банка у 18 заёмщиков уже по 30 млрд (около 80% лимита), у двух кредитов нет
+    const withLoan = r.borrowers.filter((b) => D(b.exposure).gt(0));
+    const without = r.borrowers.filter((b) => D(b.exposure).isZero());
+    expect(withLoan).toHaveLength(18);
+    for (const b of withLoan) expect(D(b.limitRoom).gt(0) && D(b.limitRoom).lt(BN(10))).toBe(true);
+    for (const b of without) expect(D(b.limitRoom).eq(max)).toBe(true);
+    // перебор: после крупного кредита места нет, число не уходит в минус
+    const br = ctx.borrowers.find((x) => x.id === 'b01')!;
+    applyOperation(bank, ctx, { type: 'raise', instrument: 'deposit_corp', amount: BN(150), termDays: 60 });
+    const big = applyOperation(bank, ctx, { type: 'loan', loanType: br.loanTypes[0], borrowerId: br.id, amount: BN(60), rate: maxBorrowerRate(br, ctx).minus(D('0.02')), termDays: 30, collateral: br.collaterals[0], paymentMode: 'at_maturity' });
+    expect(big.ok).toBe(true);
+    expect(buildLoanOptions(bank, ctx).borrowers.find((b) => b.id === 'b01')!.limitRoom).toBe('0.00');
   });
 
   test('подписи обеспечения, средняя стоимость денег банка, облигации', () => {
