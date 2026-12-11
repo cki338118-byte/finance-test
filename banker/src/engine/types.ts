@@ -80,7 +80,8 @@ export interface Pending {
 
 export interface BankState {
   id: string; gameId: string; name: string; status: 'active' | 'revoked'; revokedDay: Day | null;
-  emergencyStreak: number; lowCarStreak: number; lastClosedDay: Day; capitalInjected: Decimal;
+  emergencyStreak: number; lowCarStreak: number; /** Дней подряд капитал ниже минимального уставного капитала. */ lowCapitalStreak: number;
+  lastClosedDay: Day; capitalInjected: Decimal;
   entries: JournalEntry[]; deals: Deal[]; flows: CashFlow[]; violations: Violation[]; offers: Offer[];
   pending: Pending;
 }
@@ -128,7 +129,7 @@ export interface GameConfig {
   maxRateByRating: Record<Rating, Decimal>;
   opexAnnualRate: Decimal;
   recoveryRate: Decimal;
-  license: { carMin: Decimal; carDays: number; emergencyDays: number };
+  license: { carMin: Decimal; carDays: number; emergencyDays: number; minCapital: Decimal; minCapitalDays: number };
   inspection: { autoProbability: Decimal; fineMultiplier: number; minViolations: number };
   riskThresholds: {
     concentrationHigh: Decimal; concentrationMedium: Decimal;

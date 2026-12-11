@@ -3,12 +3,12 @@ import { defaultOptions, mergeOptions } from '../src/engine/gameOptions';
 
 describe('параметры игры', () => {
   test('по умолчанию: случайных дефолтов нет, автопроверки и рейтинг включены', () => {
-    expect(defaultOptions()).toEqual({ randomDefaults: false, autoInspection: true, showRating: true });
+    expect(defaultOptions()).toEqual({ randomDefaults: false, autoInspection: true, showRating: true, depositInsurance: false });
   });
 
   test('mergeOptions берёт только известные булевы ключи', () => {
     const base = defaultOptions();
-    expect(mergeOptions(base, { randomDefaults: true, showRating: false })).toEqual({ randomDefaults: true, autoInspection: true, showRating: false });
+    expect(mergeOptions(base, { randomDefaults: true, showRating: false })).toEqual({ randomDefaults: true, autoInspection: true, showRating: false, depositInsurance: false });
     expect(mergeOptions(base, { randomDefaults: 'yes', autoInspection: 0, hack: true })).toEqual(base);
     expect(mergeOptions(base, null)).toEqual(base);
     expect(mergeOptions(base, [true])).toEqual(base);

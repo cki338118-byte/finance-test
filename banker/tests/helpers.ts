@@ -14,6 +14,7 @@ type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends { t
 export function testConfig(over: DeepPartial<GameConfig> | Record<string, unknown> = {}): GameConfig {
   const base = mergeConfig(defaultConfig(), {
     opexAnnualRate: '0',
+    license: { minCapital: '0' }, // минимальный капитал в тестах выключен, пока тест сам его не задаст
     rates: {
       depositRetail: [{ upToDays: 9999, rate: '0.16' }],
       depositCorp: [{ upToDays: 9999, rate: '0.16' }],

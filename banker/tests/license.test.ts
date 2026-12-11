@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
+import { defaultConfig } from '../src/engine/config';
 import { BN, D } from '../src/engine/money';
 import { accrueDeal, openLiability } from '../src/engine/deals';
 import { openInterbankLend, openLoan } from '../src/engine/assets';
@@ -42,6 +43,17 @@ describe('условия отзыва лицензии', () => {
     const r = checkLicense(b, ctx);
     expect(r.revoke).toBe(true);
     expect(r.reason).toContain('4%');
+  });
+
+  test('капитал ниже минимального уставного капитала два дня подряд — лицензию отзывают; один день — ещё нет', () => {
+    const b = makeBank(ctx, { cash: BN(100) });
+    expect(D(defaultConfig().license.minCapital).gt(0)).toBe(true); // по умолчанию минимум задан
+    b.lowCapitalStreak = 1;
+    expect(checkLicense(b, ctx).revoke).toBe(false);
+    b.lowCapitalStreak = 2;
+    const r = checkLicense(b, ctx);
+    expect(r.revoke).toBe(true);
+    expect(r.reason).toMatch(/минимальн/);
   });
 
   test('аварийный кредит не погашен 5 дней подряд', () => {
@@ -142,5 +154,28 @@ describe('закрытие дня для всей игры', () => {
     expect(res.b1.revoked).toBe(false);
     expect(a.lastClosedDay).toBe(1);
     closeDayForBank(a, ctx);
+  });
+});
+
+describe('минимальный капитал: счётчик дней при закрытии дня', () => {
+  const closeWith = (capitalBn: number) => {
+    const c = makeCtx({ borrowers: [borrower], config: testConfig({ norms: noNormFines, license: { minCapital: String(BN(50)) } }) });
+    const b = makeBank(c, { cash: BN(capitalBn) });
+    return { c, b };
+  };
+  test('ниже минимума счётчик растёт каждый день, выше — сбрасывается; на втором дне банк теряет лицензию', () => {
+    const { c, b } = closeWith(40);
+    closeDayForBank(b, c);
+    expect(b.lowCapitalStreak).toBe(1);
+    c.day = 2;
+    closeDayForBank(b, c);
+    expect(b.lowCapitalStreak).toBe(2);
+    closeDayForGame([b], c);
+    expect(b.status).toBe('revoked');
+    expect(b.revokedDay).toBe(2);
+    const ok = closeWith(80);
+    ok.b.lowCapitalStreak = 1;
+    closeDayForBank(ok.b, ok.c);
+    expect(ok.b.lowCapitalStreak).toBe(0);
   });
 });

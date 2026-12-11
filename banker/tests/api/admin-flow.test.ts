@@ -138,9 +138,9 @@ maybe('ход игры (API администратора)', () => {
     const cookie = await player(teams[0].name, teams[0].password);
     const res = await act(options, gameId, { showRating: false });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ randomDefaults: false, autoInspection: true, showRating: false });
+    expect(await res.json()).toEqual({ randomDefaults: false, autoInspection: true, showRating: false, depositInsurance: false });
     expect((await meOf(cookie)).showRating).toBe(false);
-    expect(await (await act(options, gameId, { randomDefaults: true, showRating: true })).json()).toEqual({ randomDefaults: true, autoInspection: true, showRating: true });
+    expect(await (await act(options, gameId, { randomDefaults: true, showRating: true })).json()).toEqual({ randomDefaults: true, autoInspection: true, showRating: true, depositInsurance: false });
     for (const bad of [{}, { hack: true }, { showRating: 'yes' }, { showRating: 1 }, [], 'null', { showRating: true, extra: 1 }]) {
       expect((await act(options, gameId, bad)).status, JSON.stringify(bad)).toBe(400);
     }

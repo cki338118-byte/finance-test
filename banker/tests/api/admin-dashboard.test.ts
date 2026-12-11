@@ -57,7 +57,7 @@ maybe('панель игры: таблица банков и «зайти в б�
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.game).toMatchObject({ id: gameId, name: 'Большая игра', status: 'running', day: 1, totalDays: 30, teams: 25 });
-    expect(body.game.options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true });
+    expect(body.game.options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true, depositInsurance: false });
     expect(body.banks).toHaveLength(25);
     for (const b of body.banks) {
       expect(b.traffic).toBe('green');

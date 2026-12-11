@@ -44,6 +44,7 @@ alter table banker.banks add column if not exists session_epoch int not null def
 -- бот-банк: управляется правилами сервера, входа в него нет
 alter table banker.banks add column if not exists is_bot boolean not null default false;
 alter table banker.banks add column if not exists bot_style text;
+alter table banker.banks add column if not exists low_capital_streak int not null default 0;  -- дней подряд капитал ниже минимального
 create sequence if not exists banker.bank_version_seq;
 alter table banker.banks add column if not exists version bigint not null default 0;
 

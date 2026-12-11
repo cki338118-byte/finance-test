@@ -7,7 +7,7 @@ import { applyEvent, autoInspection } from './events';
 import { balanceOf, balanceSheet, postEntry } from './ledger';
 import { ZERO, round2 } from './money';
 import { checkLicense, revokeLicense } from './license';
-import { computeNorms, penaltyFor, snapshot } from './norms';
+import { capitalOf, computeNorms, penaltyFor, snapshot } from './norms';
 import type { BankState, CashFlow, Day, GameContext, Snapshot, Violation } from './types';
 
 export interface DayCloseResult {
@@ -105,6 +105,7 @@ export function closeDayForBank(bank: BankState, ctx: GameContext): DayCloseResu
   bank.emergencyStreak = balanceOf(bank, 'EMERGENCY').gt(0) ? bank.emergencyStreak + 1 : 0;
   const car = computeNorms(bank, ctx).find((n) => n.key === 'car');
   bank.lowCarStreak = car && car.value !== null && car.value.lt(ctx.config.license.carMin) ? bank.lowCarStreak + 1 : 0;
+  bank.lowCapitalStreak = capitalOf(bank).lt(ctx.config.license.minCapital) ? bank.lowCapitalStreak + 1 : 0;
   bank.lastClosedDay = day;
   bank.pending.bankTouched = true;
   result.snapshot = snapshot(bank, ctx);

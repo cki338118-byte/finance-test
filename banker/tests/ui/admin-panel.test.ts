@@ -205,6 +205,18 @@ maybe('панель игры преподавателя', () => {
       await expect.poll(async () => (await app.sql`select options from banker.games where id = ${gameId}`)[0].options.randomDefaults, { timeout: 15_000 }).toBe(true);
       expect(await admin.locator('main').innerText()).toMatch(/шанс обанкротиться/);
     });
+
+    test('«Страхование вкладов населения»: выключено по умолчанию, пояснение видно, включение сохраняется в игре', async () => {
+      const sw = admin.getByRole('switch', { name: 'Страхование вкладов населения' });
+      expect(await sw.count()).toBe(1);
+      expect(await sw.isChecked()).toBe(false);
+      expect(await admin.locator('main').innerText()).toMatch(/застрахованы государством/);
+      await sw.click();
+      await admin.waitForFunction(() => (document.querySelector('input[name="depositInsurance"]') as HTMLInputElement)?.checked === true);
+      await expect.poll(async () => (await app.sql`select options from banker.games where id = ${gameId}`)[0].options.depositInsurance, { timeout: 15_000 }).toBe(true);
+      await sw.click();
+      await expect.poll(async () => (await app.sql`select options from banker.games where id = ${gameId}`)[0].options.depositInsurance, { timeout: 15_000 }).toBe(false);
+    });
   });
 
   // ------------------------------------------------------------------ защита от повторов
@@ -398,7 +410,8 @@ maybe('панель игры преподавателя', () => {
     const { gameId, ids } = await seed('Финал', ['Альфа', 'Бета', 'Гамма'], { start: true, totalDays: 5 });
     // автопроверки регулятора случайны (зависят от идентификаторов банков): без них порядок в рейтинге определяет только штраф Гаммы
     await setGameOptions(app.sql, gameId, { autoInspection: false });
-    await updateSettings(app.sql, gameId, { 'norms.car.limit': '90' }, 'admin');
+    // штрафы в этом сценарии огромные (норматив 90%) и сбивают капитал ниже минимума: тест про места в рейтинге, поэтому минимум капитала выключен
+    await updateSettings(app.sql, gameId, { 'norms.car.limit': '90', 'license.minCapital': '0' }, 'admin');
     await triggerEvent(app.sql, gameId, { type: 'inspection', bankIds: [ids['Гамма']] }); // штраф: Гамма — последняя
     for (let d = 1; d <= 5; d++) await closeDay(app.sql, gameId);
     const page = await panel(gameId);

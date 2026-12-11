@@ -297,3 +297,38 @@ describe('проверка регулятора', () => {
     expectBalanced(b);
   });
 });
+
+describe('страхование вкладов (параметр игры)', () => {
+  const build = (insured: boolean) => {
+    const c = makeCtx({ borrowers: ctx.borrowers, config: ctx.config, options: { ...ctx.options, depositInsurance: insured } });
+    const b = makeBank(c, { cash: BN(500) });
+    const retail = openLiability(b, c, { kind: 'deposit_retail', amount: BN(100), rate: D('0.16'), termDays: 30 });
+    const corp = openLiability(b, c, { kind: 'deposit_corp', amount: BN(100), rate: D('0.16'), termDays: 30 });
+    const current = openLiability(b, c, { kind: 'current_account', amount: BN(100), rate: D('0.03'), termDays: null });
+    c.day = 5;
+    return { c, b, retail, corp, current };
+  };
+
+  test('выключено (по умолчанию): массовое снятие забирает долю и у населения, и у предприятий, и с текущих счетов', () => {
+    const { c, b, retail, corp, current } = build(false);
+    applyEvent([b], c, { type: 'mass_withdrawal', share: D('0.2'), bankIds: [b.id] });
+    expect(retail.principal.eq(BN(80))).toBe(true);
+    expect(corp.principal.eq(BN(80))).toBe(true);
+    expect(current.principal.eq(BN(80))).toBe(true);
+    expectBalanced(b);
+  });
+
+  test('включено: вклады населения застрахованы и не трогаются, у предприятий и на текущих счетах снятие идёт как обычно', () => {
+    const { c, b, retail, corp, current } = build(true);
+    const cash0 = balanceOf(b, 'CASH');
+    const { news } = applyEvent([b], c, { type: 'mass_withdrawal', share: D('0.2'), bankIds: [b.id] });
+    expect(retail.principal.eq(BN(100))).toBe(true);
+    expect(retail.status).toBe('active');
+    expect(corp.principal.eq(BN(80))).toBe(true);
+    expect(current.principal.eq(BN(80))).toBe(true);
+    expect(balanceOf(b, 'CASH').lt(cash0.minus(BN(40)).plus(1))).toBe(true); // ушло 20 + 20 и проценты, а не 60
+    expect(balanceOf(b, 'CASH').gt(cash0.minus(BN(45)))).toBe(true);
+    expect(news.some((n) => n.text.includes('застрахованы'))).toBe(true);
+    expectBalanced(b);
+  });
+});

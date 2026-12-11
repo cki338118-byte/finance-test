@@ -60,7 +60,7 @@ maybe('настройки игры и профили заёмщиков (API а�
     expect(page.settings.find((s: { path: string }) => s.path === 'rates.repo')).toMatchObject({ value: '15', defaultValue: '15', changed: false, unit: 'percent', section: 'Ставки' });
     expect(page.borrowers).toHaveLength(20);
     expect(page.borrowers.find((b: { id: string }) => b.id === 'b01')).toMatchObject({ rating: 'A', demandLimit: '600', maxRatePercent: '19', name: expect.any(String) });
-    expect(page.options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true });
+    expect(page.options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true, depositInsurance: false });
     expect(page.fxRate).toBe('12000');
     expect(page.log).toEqual([]);
   });

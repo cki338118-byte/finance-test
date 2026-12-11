@@ -85,7 +85,7 @@ export function defaultConfig(): GameConfig {
     maxRateByRating: { A: D('0.19'), B: D('0.23'), C: D('0.30'), D: D('0.40') },
     opexAnnualRate: D('0.025'),
     recoveryRate: D('0.5'),
-    license: { carMin: D('0.04'), carDays: 2, emergencyDays: 5 },
+    license: { carMin: D('0.04'), carDays: 2, emergencyDays: 5, minCapital: BN(50), minCapitalDays: 2 },
     inspection: { autoProbability: D('0.15'), fineMultiplier: 2, minViolations: 2 },
     riskThresholds: {
       concentrationHigh: D('0.30'), concentrationMedium: D('0.20'),

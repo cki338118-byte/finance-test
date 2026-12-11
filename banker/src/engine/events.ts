@@ -7,7 +7,7 @@ import { postEntry, touchDeal } from './ledger';
 import { D, ZERO, round2 } from './money';
 import { computeNorms, penaltyFor } from './norms';
 import { rand01 } from './rng';
-import type { BankState, GameContext, NewsItem, Offer, Rating, Violation } from './types';
+import type { BankState, Deal, GameContext, NewsItem, Offer, Rating, Violation } from './types';
 
 export type GameEvent =
   | { type: 'mass_withdrawal'; share: Decimal; bankIds: string[] }
@@ -50,7 +50,10 @@ export function applyEvent(banks: BankState[], ctx: GameContext, ev: GameEvent):
     case 'mass_withdrawal': {
       for (const bank of active.filter((b) => ev.bankIds.includes(b.id))) {
         let total = ZERO;
-        for (const deal of bank.deals.filter((d) => d.status === 'active' && DEPOSIT_KINDS.includes(d.kind))) {
+        // страхование вкладов (параметр игры): вклады населения застрахованы и из банка не уходят
+        const run = (d: Deal) => d.status === 'active' && DEPOSIT_KINDS.includes(d.kind) && !(ctx.options.depositInsurance && d.kind === 'deposit_retail');
+        const insured = ctx.options.depositInsurance && bank.deals.some((d) => d.status === 'active' && d.kind === 'deposit_retail');
+        for (const deal of bank.deals.filter(run)) {
           const take = round2(deal.principal.times(ev.share));
           if (take.lte(0)) continue;
           const part = take.gte(deal.principal) ? deal : splitDeal(bank, ctx, deal, take);
@@ -73,6 +76,7 @@ export function applyEvent(banks: BankState[], ctx: GameContext, ev: GameEvent):
           const cover = coverShortfall(bank, ctx, ZERO, true);
           say(bank, 'mass_withdrawal',
             `Массовое снятие вкладов: клиенты забрали ${formatSum(total)} (${formatPercent(ev.share, 0)} вкладов).`
+            + (insured ? ' Вклады населения застрахованы, поэтому население деньги не забирало.' : '')
             + (cover.drawn.gt(0) ? ` Своих денег не хватило, банк получил аварийный кредит регулятора на ${formatSum(cover.drawn)}.` : ''));
         }
       }

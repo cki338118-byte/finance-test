@@ -34,6 +34,9 @@ export function dashboard(bank: BankState, ctx: GameContext): {
   const outflows7 = week.reduce((s, d) => d.outflows.reduce((x, f) => x.plus(f.amount), s), ZERO);
 
   const carTight = car.value !== null && car.value.lt(car.limit.times('1.1'));
+  const minCap = ctx.config.license.minCapital;
+  const capBelowMin = minCap.gt(0) && capital.lt(minCap);
+  const capNearMin = minCap.gt(0) && !capBelowMin && capital.lt(minCap.times('1.15'));
   const gapSoon = gaps.some((g) => g.startDay <= ctx.day + 6);
   const profitStatus = (v: Decimal): Status => (v.lt(0) ? 'red' : 'green');
   const sumKinds = (kinds: string[]) => bank.deals
@@ -43,7 +46,7 @@ export function dashboard(bank: BankState, ctx: GameContext): {
   const kpis: Kpi[] = [
     { key: 'total_cash', label: 'Общие деньги банка', value: cash, status: cash.lt(0) ? 'red' : free.lt(0) ? 'yellow' : 'green', help: 'total_cash' },
     { key: 'free_cash', label: 'Свободные деньги', value: free, status: free.lt(0) ? 'red' : 'green', help: 'free_cash' },
-    { key: 'equity', label: 'Собственный капитал', value: capital, status: capital.lte(0) || !car.ok ? 'red' : carTight ? 'yellow' : 'green', help: 'equity' },
+    { key: 'equity', label: 'Собственный капитал', value: capital, status: capital.lte(0) || !car.ok || capBelowMin ? 'red' : carTight || capNearMin ? 'yellow' : 'green', help: 'equity' },
     { key: 'deposits', label: 'Сумма депозитов', value: sumKinds(DEPOSIT_KINDS), status: 'green', help: 'deposits' },
     { key: 'loans', label: 'Выданные кредиты', value: sumKinds(['loan']), status: large.ok ? 'green' : 'red', help: 'loans' },
     { key: 'month_profit', label: 'Прибыль за месяц', value: earn.monthProfit, status: profitStatus(earn.monthProfit), help: 'month_profit' },
@@ -54,6 +57,19 @@ export function dashboard(bank: BankState, ctx: GameContext): {
 
   const alerts: Warning[] = [];
   if (bank.status === 'revoked') alerts.push({ code: 'revoked', severity: 'danger', message: 'Лицензия банка отозвана. Операции остановлены.' });
+  if (bank.status === 'active' && (capBelowMin || capNearMin)) {
+    const lic = ctx.config.license;
+    alerts.push(capBelowMin
+      ? {
+        code: 'min_capital', severity: 'danger',
+        message: `Собственный капитал банка (${formatSum(capital)}) ниже минимального — ${formatSum(minCap)}. Если так будет ${lic.minCapitalDays} дн. подряд, лицензию отзовут.`
+          + (bank.lowCapitalStreak > 0 ? ` Уже ${bank.lowCapitalStreak} дн. подряд.` : ''),
+      }
+      : {
+        code: 'min_capital', severity: 'warn',
+        message: `Собственный капитал банка (${formatSum(capital)}) близок к минимальному — ${formatSum(minCap)}. Ниже минимума лицензию отзовут через ${lic.minCapitalDays} дн.`,
+      });
+  }
   for (const g of gaps) alerts.push({ code: 'gap', severity: 'danger', message: gapMessage(g, ctx) });
   for (const n of violated) alerts.push({ code: `norm_${n.key}`, severity: 'warn', message: n.message });
 

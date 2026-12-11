@@ -14,6 +14,9 @@ export function checkLicense(bank: BankState, ctx: GameContext): { revoke: boole
   if (bank.lowCarStreak >= l.carDays) {
     return { revoke: true, reason: `достаточность капитала ниже ${formatPercent(l.carMin, 0)} уже ${bank.lowCarStreak} дн. подряд` };
   }
+  if (bank.lowCapitalStreak >= l.minCapitalDays) {
+    return { revoke: true, reason: `собственный капитал ниже минимального (${formatSum(l.minCapital)}) уже ${bank.lowCapitalStreak} дн. подряд` };
+  }
   if (bank.emergencyStreak >= l.emergencyDays) {
     return { revoke: true, reason: `аварийный кредит регулятора не погашен ${bank.emergencyStreak} дн. подряд` };
   }

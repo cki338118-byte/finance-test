@@ -126,6 +126,27 @@ describe('панель банка', () => {
     expect(d.kpis.every((k) => ['green', 'yellow', 'red'].includes(k.status) && k.help.length > 0)).toBe(true);
   });
 
+  test('минимальный капитал: близко к минимуму — предупреждение, ниже — тревога с числом дней; показатель капитала меняет цвет', () => {
+    const c = makeCtx({ borrowers: [borrower], config: testConfig({ license: { minCapital: String(BN(100)), minCapitalDays: 2 } }) });
+    const rich = makeBank(c, { cash: BN(200) });
+    expect(dashboard(rich, c).alerts.some((a) => a.code === 'min_capital')).toBe(false);
+    const near = makeBank(c, { cash: BN(110) });
+    const nearD = dashboard(near, c);
+    expect(nearD.alerts.find((a) => a.code === 'min_capital')).toMatchObject({ severity: 'warn' });
+    expect(kpi(nearD, 'equity').status).toBe('yellow');
+    const low = makeBank(c, { cash: BN(80) });
+    low.lowCapitalStreak = 1;
+    const lowD = dashboard(low, c);
+    const alert = lowD.alerts.find((a) => a.code === 'min_capital')!;
+    expect(alert.severity).toBe('danger');
+    expect(alert.message).toContain(formatSum(BN(100)));
+    expect(alert.message).toMatch(/2 дн/);
+    expect(alert.message).toMatch(/Уже 1 дн/);
+    expect(kpi(lowD, 'equity').status).toBe('red');
+    const off = makeCtx({ borrowers: [borrower], config: testConfig({ license: { minCapital: '0' } }) });
+    expect(dashboard(makeBank(off, { cash: BN(1) }), off).alerts.some((a) => a.code === 'min_capital')).toBe(false);
+  });
+
   test('здоровый банк: всё зелёное, проблем нет', () => {
     const d = dashboard(bank, ctx);
     expect(d.kpis.every((k) => k.status === 'green')).toBe(true);

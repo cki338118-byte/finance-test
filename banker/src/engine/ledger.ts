@@ -33,7 +33,7 @@ export function emptyPending(): Pending {
 export function createBank(ctx: GameContext, id: string, name: string): BankState {
   return {
     id, gameId: ctx.gameId, name, status: 'active', revokedDay: null,
-    emergencyStreak: 0, lowCarStreak: 0, lastClosedDay: 0, capitalInjected: ZERO,
+    emergencyStreak: 0, lowCarStreak: 0, lowCapitalStreak: 0, lastClosedDay: 0, capitalInjected: ZERO,
     entries: [], deals: [], flows: [], violations: [], offers: [], pending: emptyPending(),
   };
 }

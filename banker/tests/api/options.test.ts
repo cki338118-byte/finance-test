@@ -31,7 +31,7 @@ maybe('параметры игры через API', () => {
 
   test('загрузка игры: параметры по умолчанию, пока в базе пусто', async () => {
     const ctx = await loadGame(sql, gameId);
-    expect(ctx.options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true });
+    expect(ctx.options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true, depositInsurance: false });
     expect((await (await rating(get('/api/rating', cookie))).json()).rows).toHaveLength(1);
     expect((await (await me(get('/api/me', cookie))).json()).game.showRating).toBe(true);
   });
@@ -51,6 +51,6 @@ maybe('параметры игры через API', () => {
 
   test('мусор в параметрах базы не ломает игру: неизвестные и не булевы значения игнорируются', async () => {
     await sql`update banker.games set options = '{"showRating": "no", "randomDefaults": 1, "x": true}'::jsonb where id = ${gameId}`;
-    expect((await loadGame(sql, gameId)).options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true });
+    expect((await loadGame(sql, gameId)).options).toEqual({ randomDefaults: false, autoInspection: true, showRating: true, depositInsurance: false });
   });
 });

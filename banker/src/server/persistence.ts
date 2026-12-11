@@ -220,7 +220,7 @@ async function readState(q: Sql, bankId: string): Promise<Omit<Snapshot, 'versio
 }
 
 /** Столбцы строки банка, нужные состоянию (без пароля: он здесь не нужен и не должен лишний раз ходить по сети). */
-const BANK_COLUMNS = ['id', 'game_id', 'name', 'status', 'revoked_day', 'emergency_streak', 'low_car_streak', 'last_closed_day', 'capital_injected', 'version'];
+const BANK_COLUMNS = ['id', 'game_id', 'name', 'status', 'revoked_day', 'emergency_streak', 'low_car_streak', 'low_capital_streak', 'last_closed_day', 'capital_injected', 'version'];
 
 /**
  * Одно перечитывание на версию: если несколько запросов одной команды сразу после изменения банка застали одну и ту же
@@ -276,7 +276,7 @@ export async function loadBank(q: Sql, bankId: string, opts: { lock?: boolean; f
 
   const bank: BankState = {
     id: b.id, gameId: b.game_id, name: b.name, status: b.status, revokedDay: b.revoked_day,
-    emergencyStreak: b.emergency_streak, lowCarStreak: b.low_car_streak, lastClosedDay: b.last_closed_day,
+    emergencyStreak: b.emergency_streak, lowCarStreak: b.low_car_streak, lowCapitalStreak: b.low_capital_streak ?? 0, lastClosedDay: b.last_closed_day,
     capitalInjected: dec(b.capital_injected), entries: journal.entries.slice(), ...state, pending: emptyPending(),
   };
   primeBalances(bank, journal.entries.length, journal.sums);
@@ -317,7 +317,7 @@ export async function saveBank(tx: Sql, bank: BankState): Promise<void> {
   // новый номер состояния — при каждой записи: память серверов узнает, что состояние банка изменилось
   q.push(p.bankTouched
     ? tx`update banker.banks set status = ${bank.status}, revoked_day = ${bank.revokedDay}, emergency_streak = ${bank.emergencyStreak},
-      low_car_streak = ${bank.lowCarStreak}, last_closed_day = ${bank.lastClosedDay}, capital_injected = ${money(bank.capitalInjected)},
+      low_car_streak = ${bank.lowCarStreak}, low_capital_streak = ${bank.lowCapitalStreak}, last_closed_day = ${bank.lastClosedDay}, capital_injected = ${money(bank.capitalInjected)},
       version = nextval('banker.bank_version_seq') where id = ${bank.id}`
     : tx`update banker.banks set version = nextval('banker.bank_version_seq') where id = ${bank.id}`);
   for (const part of chunks(p.dealsNew)) {

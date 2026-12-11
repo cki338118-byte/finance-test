@@ -6,12 +6,14 @@ export interface GameOptions {
   autoInspection: boolean;
   /** Показывать ли рейтинг игрокам. */
   showRating: boolean;
+  /** Страхование вкладов населения: массовое снятие не касается вкладов населения (по умолчанию выключено). */
+  depositInsurance: boolean;
 }
 
-const KEYS = ['randomDefaults', 'autoInspection', 'showRating'] as const;
+const KEYS = ['randomDefaults', 'autoInspection', 'showRating', 'depositInsurance'] as const;
 
 export function defaultOptions(): GameOptions {
-  return { randomDefaults: false, autoInspection: true, showRating: true };
+  return { randomDefaults: false, autoInspection: true, showRating: true, depositInsurance: false };
 }
 
 /** Накладывает изменения: берутся только известные ключи со значениями true/false, всё остальное игнорируется. */
