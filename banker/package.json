@@ -1,0 +1,39 @@
+{
+  "name": "banker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Банкир — симулятор коммерческого банка (движок, база, API)",
+  "scripts": {
+    "test": "vitest run --exclude 'tests/db/**' --exclude 'tests/ui/**' --exclude 'tests/api/**'",
+    "test:db": "vitest run tests/db tests/api",
+    "typecheck": "tsc --noEmit",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test:ui": "next build && vitest run tests/ui",
+    "dev:seed": "tsx scripts/dev-seed.ts",
+    "db:init": "tsx scripts/db-init.ts",
+    "check:deploy": "tsx scripts/check-deploy.ts",
+    "screenshots": "next build && BANKER_SCREENSHOTS=1 vitest run tests/ui/journey.test.ts tests/ui/admin-journey.test.ts"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0",
+    "jose": "^6.3.0",
+    "next": "^16.5.0",
+    "postgres": "^3.4.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}
